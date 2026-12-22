@@ -210,9 +210,12 @@ section[hidden] { display: none; }
 #see-activity { align-self: flex-start; padding: 0; }
 #friend-list li { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .sessions { list-style: none; display: flex; flex-direction: column; gap: 12px; }
-.sessions li { display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
+.sessions li { padding: 16px; border-radius: 16px; background: var(--ground); display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
 .row-actions { display: flex; gap: 16px; }
-.row-actions button { padding: 0; }
+.row-actions button { padding: 0; text-decoration: underline; text-underline-offset: 3px; }
+.session-note { margin: 10px 0 4px; }
+.session-note span { display: block; font-size: 0.875rem; }
+.sessions form { margin-top: 10px; }
 .stack:not([hidden]), #asking:not([hidden]) { display: flex; flex-direction: column; gap: 16px; }
 #note-form { flex-wrap: wrap; align-items: center; max-width: 520px; }
 #note-form label { flex-basis: 100%; }

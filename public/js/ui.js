@@ -156,14 +156,18 @@ function when(at, now) {
 
 const RECENT = 3;
 
-function sessionRow(e, now) {
+function sessionRow(e, now, seenBy) {
   const li = el('li');
   const company = e.friends ? `with ${count(e.friends, 'friend')}` : 'solo';
   li.append(
     el('strong', `${formatSpan(e.focusMs)} ${MODE_NAMES[e.mode]}, ${company}`),
-    el('span', [when(e.at, now), e.tasks && `${count(e.tasks, 'task')} finished`].filter(Boolean).join(' · ')),
+    el('span', [when(e.at, now), e.tasks && `${count(e.tasks, 'task')} finished`, seenBy].filter(Boolean).join(' · ')),
   );
-  if (e.note) li.append(el('p', e.note));
+  if (e.note) {
+    const note = el('p', '', { className: 'session-note' });
+    note.append(el('span', 'Note'), e.note);
+    li.append(note);
+  }
   return li;
 }
 
@@ -185,19 +189,18 @@ export function renderActivity({ entries, today, week, total }, now, { signedIn,
   $('see-activity').textContent = `${formatSpan(today)} focused today. See your progress`;
   $('no-sessions').hidden = entries.length > 0;
   const rows = entries.slice(0, 100).map((e) => {
-    const li = sessionRow(e, now);
+    const li = sessionRow(e, now, signedIn && (e.public ? 'Friends can see this' : 'Only you can see this'));
     const actions = el('div', '', { className: 'row-actions' });
     const note = el('button', e.note ? 'Edit note' : 'Add a note', { type: 'button', className: 'bare small' });
     note.addEventListener('click', () => {
       const form = noteForm(e, onNote);
+      li.querySelector('.session-note')?.remove();
       actions.replaceWith(form);
       form.querySelector('input').focus();
     });
     actions.append(note);
     if (signedIn) {
-      const share = el('button', e.public ? 'Public' : 'Private', { type: 'button', className: 'bare small' });
-      share.title = e.public ? 'Friends can see this. Press to make it private.' : 'Only you can see this. Press to make it public.';
-      share.setAttribute('aria-label', `${e.public ? 'Public' : 'Private'}. ${share.title}`);
+      const share = el('button', e.public ? 'Make private' : 'Make public', { type: 'button', className: 'bare small' });
       share.addEventListener('click', () => onShare(e.at, !e.public));
       actions.append(share);
     }
