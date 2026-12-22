@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0e2722">
+  <meta name="color-scheme" content="dark">
+  <meta name="robots" content="noindex">
+  <title>Deep focus</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="fonts/bricolage-grotesque.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="styles.css">
+  <script type="module" src="js/main.js"></script>
+</head>
+<body>
+  <canvas id="water" aria-hidden="true"></canvas>
+
+  <header class="fades">
+    <h1>Deep focus</h1>
+    <button type="button" id="open-settings" class="round" aria-label="Settings" aria-haspopup="dialog">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h9M19 8h1M4 16h1M11 16h9"/><circle cx="16" cy="8" r="3"/><circle cx="8" cy="16" r="3"/></svg>
+    </button>
+  </header>
+
+  <main>
+    <p id="state" class="state" role="status"></p>
+    <p class="figure"><span id="figure">4:00</span> <span id="unit" class="unit">hours</span></p>
+    <p id="track" class="track" hidden><span id="track-title"></span> <span id="track-artist"></span></p>
+    <progress id="progress" max="1" value="0" aria-label="Session progress" hidden></progress>
+
+    <div id="choices" class="fades choices">
+      <fieldset class="segmented" id="mode">
+        <legend class="sr">Mode</legend>
+        <label><input type="radio" name="mode" value="focus"><span>Focus</span></label>
+        <label><input type="radio" name="mode" value="reading"><span>Reading and writing</span></label>
+      </fieldset>
+      <fieldset class="segmented" id="hours">
+        <legend class="sr">Session length in hours</legend>
+        <label><input type="radio" name="hours" value="1"><span>1 h</span></label>
+        <label><input type="radio" name="hours" value="2"><span>2 h</span></label>
+        <label><input type="radio" name="hours" value="4"><span>4 h</span></label>
+        <label><input type="radio" name="hours" value="6"><span>6 h</span></label>
+        <label><input type="radio" name="hours" value="8"><span>8 h</span></label>
+        <label><input type="radio" name="hours" value="0"><span>Open</span></label>
+      </fieldset>
+    </div>
+
+    <div class="fades actions">
+      <button type="button" id="start" class="primary">Start</button>
+
+      <button type="button" id="toggle" class="solid" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path class="icon-pause" d="M9 6v12M15 6v12"/><path class="icon-play" d="M8 5.5v13l10.5-6.5z"/></svg>
+        <span id="toggle-label">Pause</span>
+      </button>
+      <button type="button" id="next" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l9 6-9 6zM18 6v12"/></svg>
+        Next
+      </button>
+      <button type="button" id="block" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M6.5 6.5l11 11"/></svg>
+        Don't play this again
+      </button>
+      <button type="button" id="end" class="bare" hidden>End session</button>
+
+      <button type="button" id="resume-break" class="primary" hidden>Resume now</button>
+      <button type="button" id="skip-break" hidden>Skip this break</button>
+
+      <button type="button" id="again" class="primary" hidden>New session</button>
+    </div>
+
+    <form id="rating" class="rating" hidden>
+      <fieldset>
+        <legend>How focused were you?</legend>
+        <div class="segmented scale">
+          <label><input type="radio" name="focus" value="1" required><span>1</span></label>
+          <label><input type="radio" name="focus" value="2"><span>2</span></label>
+          <label><input type="radio" name="focus" value="3"><span>3</span></label>
+          <label><input type="radio" name="focus" value="4"><span>4</span></label>
+          <label><input type="radio" name="focus" value="5"><span>5</span></label>
+          <label><input type="radio" name="focus" value="6"><span>6</span></label>
+          <label><input type="radio" name="focus" value="7"><span>7</span></label>
+        </div>
+        <p class="hint">1 is barely, 7 is completely.</p>
+      </fieldset>
+      <label class="row">Times you drifted off task
+        <input type="number" name="drifted" min="0" max="999" step="1" inputmode="numeric" required>
+      </label>
+      <fieldset>
+        <legend>Which version do you think it was?</legend>
+        <div class="segmented">
+          <label><input type="radio" name="guess" value="off" required><span>No pulses</span></label>
+          <label><input type="radio" name="guess" value="8"><span>8 Hz</span></label>
+          <label><input type="radio" name="guess" value="16"><span>16 Hz</span></label>
+        </div>
+      </fieldset>
+      <div class="actions">
+        <button type="submit" class="solid">Save rating</button>
+        <button type="button" id="skip-rating" class="bare">Do not rate this one</button>
+      </div>
+    </form>
+
+    <p class="note"><span id="note" role="status"></span> <button type="button" id="retry" hidden>Try again</button></p>
+  </main>
+
+  <p class="keys fades">Space plays or pauses. N is next. M mutes.</p>
+
+  <dialog id="settings" aria-labelledby="settings-title">
+    <div class="sheet-head">
+      <h2 id="settings-title">Settings</h2>
+      <button type="button" id="close-settings" class="round" aria-label="Close settings">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+
+    <section>
+      <h3>Sound</h3>
+      <label class="row">Volume <input type="range" id="volume" min="0" max="1" step="0.01"></label>
+      <fieldset>
+        <legend id="pulses-legend">Pulses</legend>
+        <div class="segmented" id="pulses">
+          <label><input type="radio" name="pulses" value="on"><span>On</span></label>
+          <label><input type="radio" name="pulses" value="off"><span>Off</span></label>
+          <label><input type="radio" name="pulses" value="blind"><span>Blind test</span></label>
+        </div>
+        <p class="hint" id="pulses-hint"></p>
+      </fieldset>
+      <label class="row">Pulse strength <input type="range" id="depth" min="0.25" max="0.75" step="0.05"></label>
+      <label class="check"><input type="checkbox" id="noise"> Pink noise underneath</label>
+      <label class="row">Noise level <input type="range" id="noise-level" min="-30" max="-6" step="1"></label>
+    </section>
+
+    <section>
+      <h3>Session</h3>
+      <label class="row">Break reminder
+        <select id="breaks">
+          <option value="0">Off</option>
+          <option value="50">Every 50 minutes</option>
+          <option value="60">Every 60 minutes</option>
+          <option value="90">Every 90 minutes</option>
+        </select>
+      </label>
+      <label class="row">Opening track <select id="opening"></select></label>
+      <p class="hint">The same opening every time, on purpose: a familiar start is a cue to begin.</p>
+    </section>
+
+    <section id="blocked-section" hidden>
+      <h3>Tracks you removed</h3>
+      <ul id="blocked" class="list"></ul>
+    </section>
+
+    <section>
+      <h3>Blind test</h3>
+      <p>Each session silently gets no pulses, 8 Hz or 16 Hz. You rate it afterwards, after at least 20 focused minutes. Nothing is shown until you finish, and everything stays in this browser.</p>
+      <p id="trial-progress"></p>
+      <div id="trial-results"></div>
+      <div class="actions">
+        <button type="button" id="end-trial">End the test and show results</button>
+        <button type="button" id="export" hidden>Export as JSON</button>
+        <button type="button" id="new-trial" hidden>Start a new test</button>
+      </div>
+      <div id="confirm-end" hidden>
+        <p>Looking now spoils the test: you cannot carry on with these sessions afterwards.</p>
+        <div class="actions">
+          <button type="button" id="confirm-end-yes" class="solid">End it and show me</button>
+          <button type="button" id="confirm-end-no">Keep going</button>
+        </div>
+      </div>
+    </section>
+
+    <details>
+      <summary>Why it works this way</summary>
+      <dl>
+        <dt>No lyrics</dt>
+        <dd>Lyrics hurt reading and memory. The evidence is strong.</dd>
+        <dt>Steady, familiar instrumentals</dt>
+        <dd>Music you like with a steady feel raises alertness and reduced mind-wandering in student samples. Moderate evidence.</dd>
+        <dt>Breaks</dt>
+        <dd>Short breaks reduce fatigue. Moderate evidence, though no interval is proven best.</dd>
+        <dt>Pulses</dt>
+        <dd>They rest on one 2024 study, with authors employed by Brain.fm, where the benefit was mainly for people with more ADHD symptoms. Weak evidence. The blind test is how you find out about you.</dd>
+        <dt>Pink noise</dt>
+        <dd>Noise helps people with ADHD traits a little and slightly harms others. Moderate evidence, so it starts off.</dd>
+        <dt>Long days</dt>
+        <dd>Nothing here is proven for sessions of 4 to 8 hours.</dd>
+        <dt>Looking after your ears</dt>
+        <dd>Keep it at a comfortable conversation level. With epilepsy, ask a doctor before using pulses. Stop if you get a headache or ringing ears.</dd>
+      </dl>
+    </details>
+
+    <details>
+      <summary>Keyboard</summary>
+      <dl>
+        <dt>Space</dt><dd>Start, pause or resume</dd>
+        <dt>N</dt><dd>Next track</dd>
+        <dt>M</dt><dd>Mute or unmute</dd>
+        <dt>Escape</dt><dd>Close this panel</dd>
+      </dl>
+      <p class="hint">Shortcuts are ignored while you are typing or a control has focus.</p>
+    </details>
+
+    <details>
+      <summary>Credits</summary>
+      <p>Each track was loudness adjusted, trimmed and re-encoded. The typeface is Bricolage Grotesque, under the <a href="fonts/OFL.txt">SIL Open Font License</a>.</p>
+      <ul id="credits" class="list"></ul>
+    </details>
+  </dialog>
+</body>
+</html>
