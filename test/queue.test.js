@@ -47,6 +47,16 @@ test('8 hours: opens with the chosen track, never repeats immediately, and uses 
   }
 });
 
+test('once everything has played, a track stays away for at least half the pool', () => {
+  for (let seed = 1; seed <= 50; seed++) {
+    const lastAt = new Map();
+    play(8 * 3600, { mode: 'reading' }, seed).forEach((track, i) => {
+      if (lastAt.has(track.id)) assert.ok(i - lastAt.get(track.id) > quiet.length / 2, `seed ${seed}: ${track.id} came back too soon`);
+      lastAt.set(track.id, i);
+    });
+  }
+});
+
 test('a library of 100 tracks plays 8 hours without repeating', () => {
   const played = play(8 * 3600, { mode: 'focus' }, 4, large);
   assert.equal(new Set(played.map((t) => t.id)).size, played.length);

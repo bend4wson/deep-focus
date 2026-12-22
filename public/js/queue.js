@@ -1,4 +1,4 @@
-// Pure track picker. A queue is { played: id[], last: id|null }.
+// Pure track picker. A queue is { played: id[] (oldest first), last: id|null }.
 import { recipe } from './recipe.js';
 
 export const emptyQueue = Object.freeze({ played: [], last: null });
@@ -22,8 +22,11 @@ export function pickNext(queue, tracks, options, rng, rules = recipe) {
   let played = queue.played;
   let fresh = pool.filter((t) => !played.includes(t.id));
   if (!fresh.length) {
-    played = played.filter((id) => !pool.some((t) => t.id === id));
-    fresh = pool;
+    // Free only the half heard longest ago, so nothing comes straight back.
+    const heard = played.filter((id) => pool.some((t) => t.id === id));
+    const freed = heard.slice(0, Math.ceil(heard.length / 2));
+    played = played.filter((id) => !freed.includes(id));
+    fresh = pool.filter((t) => freed.includes(t.id));
   }
   const notLast = fresh.filter((t) => t.id !== queue.last);
   // A lone fresh track that just played: repeat something older rather than it.
@@ -40,5 +43,5 @@ export function pickNext(queue, tracks, options, rng, rules = recipe) {
 }
 
 function take(played, track) {
-  return { track, queue: { played: [...new Set([...played, track.id])], last: track.id } };
+  return { track, queue: { played: [...played.filter((id) => id !== track.id), track.id], last: track.id } };
 }
