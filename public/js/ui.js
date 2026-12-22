@@ -3,8 +3,10 @@ import { byArtist } from './tracks.js';
 
 export const $ = (id) => document.getElementById(id);
 
-const PLAYING_BUTTONS = ['toggle', 'next', 'block', 'end'];
+const PLAYING_BUTTONS = ['toggle', 'music'];
+const SOLO_BUTTONS = ['next', 'block']; // in a group everyone hears the same
 const BREAK_BUTTONS = ['resume-break', 'skip-break'];
+const STATES = { here: 'Here', focusing: 'Focusing', paused: 'Paused', break: 'On a break', away: 'Away' };
 
 export function formatDuration(ms, round = Math.floor) {
   const seconds = Math.max(0, round(ms / 1000));
@@ -32,11 +34,22 @@ export function render(view) {
   if ($('favourite').getAttribute('aria-pressed') !== loved) $('favourite').setAttribute('aria-pressed', loved);
   set($('progress'), 'hidden', view.progress === null);
   set($('progress'), 'value', view.progress ?? 0);
-  set($('choices'), 'hidden', !(running || status === 'idle'));
+  set($('choices'), 'hidden', !((running && !view.shared) || (status === 'idle' && view.mayPlan)));
+  set($('company'), 'hidden', status !== 'idle' || view.shared);
+  set($('join'), 'hidden', !view.joining);
+  set($('delay-row'), 'hidden', !view.planning);
+  set($('open-ended'), 'hidden', view.planning);
+  set($('cancel-session'), 'hidden', !view.mayCancel);
   set($('hours'), 'hidden', status !== 'idle');
-  set($('start'), 'hidden', status !== 'idle');
+  set($('start'), 'hidden', !view.start);
+  set($('start'), 'textContent', view.start ?? '');
   for (const id of PLAYING_BUTTONS) set($(id), 'hidden', !running);
-  for (const id of BREAK_BUTTONS) set($(id), 'hidden', status !== 'on-break');
+  for (const id of SOLO_BUTTONS) set($(id), 'hidden', !running || view.shared);
+  for (const id of BREAK_BUTTONS) set($(id), 'hidden', status !== 'on-break' || view.shared);
+  set($('end'), 'hidden', !(running || view.shared));
+  set($('end'), 'textContent', view.shared ? 'Leave session' : 'End session');
+  set($('music-label'), 'textContent', view.music ? 'Music off' : 'Music on');
+  $('music').classList.toggle('silent', !view.music); // the label already says what a press does
   set($('toggle-label'), 'textContent', status === 'paused' ? 'Resume' : 'Pause');
   $('toggle').classList.toggle('paused', status === 'paused');
   set($('resume-break'), 'textContent', view.breakOver ? 'Resume' : 'Resume now');
@@ -88,9 +101,8 @@ export function renderCredits(tracks) {
   );
 }
 
-/** A list of chosen tracks with one button each. id names the list; its section is `${id}-section`. */
+/** A list of chosen tracks with one button each. */
 export function renderChosen(id, tracks, action, onPress) {
-  $(`${id}-section`).hidden = !tracks.length;
   $(id).replaceChildren(
     ...tracks.map((t) => {
       const li = el('li', `${t.title}, ${t.artist}`);
@@ -98,6 +110,53 @@ export function renderChosen(id, tracks, action, onPress) {
       button.setAttribute('aria-label', `${action}: ${t.title}`);
       button.addEventListener('click', () => onPress(t.id));
       li.append(button);
+      return li;
+    }),
+  );
+}
+
+export function renderLevel({ level, share, left }) {
+  set($('level'), 'textContent', `Level ${level}`);
+  set($('level-left'), 'textContent', `${left} points to level ${level + 1}`);
+  set($('level-progress'), 'value', share);
+}
+
+export function renderTasks(tasks, { onTick, onRemove }) {
+  $('tasks').replaceChildren(
+    ...tasks.map((t) => {
+      const li = el('li');
+      const label = el('label');
+      const box = el('input', '', { type: 'checkbox', checked: t.done });
+      box.dataset.task = t.id;
+      box.addEventListener('change', () => onTick(t.id, box.checked));
+      label.append(box, el('span', t.text, { className: t.done ? 'done' : '' }));
+      const remove = el('button', '', { type: 'button', className: 'bare round' });
+      remove.append($('close-settings').querySelector('svg').cloneNode(true));
+      remove.setAttribute('aria-label', `Remove: ${t.text}`);
+      remove.addEventListener('click', () => onRemove(t.id));
+      li.append(label, remove);
+      return li;
+    }),
+  );
+  $('clear-done').hidden = !tasks.some((t) => t.done);
+}
+
+export function renderMembers(members) {
+  $('members').replaceChildren(
+    ...members.map((m) => {
+      const li = el('li');
+      const head = el('p');
+      head.append(el('strong', m.name), el('span', `${STATES[m.state] ?? 'Here'} · Level ${m.level}`));
+      const list = el('ul');
+      list.append(
+        ...m.tasks.map((t) => {
+          const item = el('li', '', { className: t.done ? 'done' : '' });
+          const tick = el('span', '', { className: 'tick' });
+          item.append(tick, el('span', t.text), el('span', t.done ? 'finished' : 'to do', { className: 'sr' }));
+          return item;
+        }),
+      );
+      li.append(head, list);
       return li;
     }),
   );

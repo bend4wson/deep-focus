@@ -117,3 +117,13 @@ test('prefers a small tempo step and a different artist', () => {
   assert.equal(counts.same, 0);
   assert.ok(counts.near > counts.far * 10);
 });
+
+test('only favourites means only those, from any mode, without a repeat in a row', () => {
+  const favourites = [flow[2].id, quiet[0].id, flow[9].id];
+  for (const mode of ['focus', 'reading']) {
+    const heard = play(3 * 3600, { mode, favourites, onlyFavourites: true }, 5).map((t) => t.id);
+    assert.deepEqual([...new Set(heard)].sort(), [...favourites].sort());
+    assert.ok(heard.every((id, i) => id !== heard[i - 1]));
+  }
+  assert.ok(play(3600, { mode: 'focus', favourites: [], onlyFavourites: true }, 5).length > 5);
+});

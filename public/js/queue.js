@@ -5,9 +5,11 @@ import { MODES, plays } from './modes.js';
 export const emptyQueue = Object.freeze({ played: [], last: null });
 
 export function pickNext(queue, tracks, options, rng, rules = recipe) {
-  const { mode, focusSeconds = 0, openingId = null, isFirst = false, blocked = [], favourites = [] } = options;
+  const { mode, focusSeconds = 0, openingId = null, isFirst = false, blocked = [], favourites = [], onlyFavourites = false } = options;
 
-  const wanted = tracks.filter((t) => plays(mode, t, focusSeconds, rules));
+  // Asking for favourites means all of them, whatever the mode.
+  const loved = onlyFavourites ? tracks.filter((t) => favourites.includes(t.id)) : [];
+  const wanted = loved.length ? loved : tracks.filter((t) => plays(mode, t, focusSeconds, rules));
   const base = wanted.length ? wanted : tracks;
   const unblocked = base.filter((t) => !blocked.includes(t.id));
   const pool = unblocked.length ? unblocked : base;

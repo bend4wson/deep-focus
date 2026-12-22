@@ -23,6 +23,7 @@ export function createEngine({ recipe = defaultRecipe, getNext, onTrack, onProgr
   let retryAt = 0;
   let moved = { time: 0, at: 0 }; // when the active deck last made progress
   let pauseTimer = 0;
+  let hushed = false;
   const settings = { volume: 0.8, quieterDb: 0, pulseTarget: null, depth: recipe.pulseDepth, noise: false, noiseBelowDb: recipe.noiseBelowMusicDb };
 
   const deck = () => decks[active];
@@ -72,6 +73,7 @@ export function createEngine({ recipe = defaultRecipe, getNext, onTrack, onProgr
     out.connect(master);
 
     const d = { el, out, osc, depth, track: null, asked: 0 };
+    el.addEventListener('loadedmetadata', () => align(d));
     el.addEventListener('timeupdate', () => progress(d));
     el.addEventListener('ended', () => ended(d));
     el.addEventListener('error', () => failed(d));
@@ -140,6 +142,14 @@ export function createEngine({ recipe = defaultRecipe, getNext, onTrack, onProgr
     ramp(d.depth.gain, on ? settings.depth : 0, seconds);
   }
 
+  /** A shared track has a set starting moment; come in at the same place as everyone else. */
+  function align(d) {
+    if (d.track?.from && !d.el.currentTime && d.track.from < d.el.duration) d.el.currentTime = d.track.from;
+    if (!d.track?.startsAt) return;
+    const behind = (Date.now() - d.track.startsAt) / 1000;
+    if (Math.abs(behind - d.el.currentTime) > 1 && behind > 1 && behind < d.el.duration) d.el.currentTime = behind;
+  }
+
   function load(d, track) {
     d.track = track;
     d.asked = 0;
@@ -185,6 +195,7 @@ export function createEngine({ recipe = defaultRecipe, getNext, onTrack, onProgr
     const d = spare();
     if (!d.track || d.asked) return;
     d.asked = Date.now();
+    if (d.el.readyState) align(d);
     const { track } = d;
     d.el.play().catch((error) => {
       if (error.name !== 'NotAllowedError' || d.track !== track) return; // load errors arrive as events
@@ -306,7 +317,7 @@ export function createEngine({ recipe = defaultRecipe, getNext, onTrack, onProgr
       if (error.name === 'NotAllowedError') onInterrupted?.();
     });
     if (fading) spare().el.play().catch(() => {});
-    ramp(fader.gain, 1, fadeSeconds);
+    ramp(fader.gain, hushed ? 0 : 1, fadeSeconds);
   }
 
   function stop() {
@@ -324,6 +335,12 @@ export function createEngine({ recipe = defaultRecipe, getNext, onTrack, onProgr
   }
 
   return {
+    /** Call from a user gesture when the music itself starts later. */
+    prime() {
+      if (!ctx) build();
+      ctx.resume().catch(() => {});
+      if (!playing) decks.forEach(unload);
+    },
     /** Call from a user gesture. Begins with a fresh track. */
     start() {
       if (!ctx) build();
@@ -348,6 +365,14 @@ export function createEngine({ recipe = defaultRecipe, getNext, onTrack, onProgr
       wind = null;
       if (playing) ramp(fader.gain, 1, 0.5); // cancels a wind-down in progress
       advance(recipe.skipFadeSeconds);
+    },
+    /** Seconds into the audible track. */
+    position: () => (ctx && deck().track ? deck().el.currentTime : 0),
+    /** Silence without stopping, so a phone keeps the page alive and the music returns by itself. */
+    hush(on, fadeSeconds) {
+      if (hushed === on) return;
+      hushed = on;
+      if (playing) ramp(fader.gain, on ? 0 : 1, fadeSeconds);
     },
     /** Let the track finish if it is nearly over, otherwise fade out; then call done(). */
     windDown(done) {

@@ -41,7 +41,7 @@ export function createSessionReducer(rules = recipe) {
         if (status !== 'playing') return state;
         const breaksTaken = state.breaksTaken + 1;
         const minutes = breaksTaken % rules.longBreakEvery === 0 ? rules.longBreakMinutes : rules.shortBreakMinutes;
-        return { ...count(state, event.at), status: 'on-break', breaksTaken, endsAt: event.at + minutes * MINUTE };
+        return { ...count(state, event.at), status: 'on-break', breaksTaken, endsAt: event.endsAt ?? event.at + minutes * MINUTE };
       }
       case 'end-break':
       case 'skip-break': {

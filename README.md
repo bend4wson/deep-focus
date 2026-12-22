@@ -2,7 +2,7 @@
 
 A web audio player for long stretches of desk work. It plays instrumental music with crossfades, reminds you to take breaks, and can run a blind test on whether rhythmic pulses in the sound do anything for you.
 
-Plain HTML, CSS and JavaScript modules. No framework, no runtime dependencies, no build step. Settings and test results stay in your browser.
+Plain HTML, CSS and JavaScript modules. No framework, no runtime dependencies, no build step. Settings and test results stay in your browser; only a group with friends uses a server.
 
 ## Run it
 
@@ -11,7 +11,7 @@ npm start   # http://127.0.0.1:4173, with the production headers
 npm test
 ```
 
-Space starts, pauses and resumes. N skips. F marks a favourite, which then comes up sooner. M mutes.
+Space starts, pauses and resumes. N skips. F marks a favourite, which then comes up sooner; the Favourites button lists them and can play only those. M turns the music off or on while the session carries on.
 
 The track list is `public/tracks.json`. A track's `file` is either a path relative to the site or a URL on the audio host named in `public/js/tracks.js`. To host audio elsewhere, change that constant and `media-src` in `vercel.json` together. The host must send `Access-Control-Allow-Origin`.
 
@@ -22,6 +22,18 @@ The track list is `public/tracks.json`. A track's `file` is either a path relati
 - **Reading and writing** plays only the calm tracks, more quietly.
 
 What a mode plays is set in `public/js/modes.js`.
+
+## Tasks, levels and friends
+
+Break your work into up to 20 small tasks and tick them off. Every focused minute is a point and every finished task is ten, at most one paid task per ten minutes. Level 2 takes an hour, and each level takes an hour more than the last. There is no ranking.
+
+**With friends** makes a private group with an invite link. Everyone in it sees each other's name, level, tasks and whether they are focusing, and hears the same music at the same moment, with shared breaks. The music needs no server: each player works out the playlist from the session's start time and a shared seed (`public/js/group.js`).
+
+A group lives in a Firebase Realtime Database on the free plan, in Belgium. Sign-in is anonymous. The key in `public/js/config.js` only names the project; `database.rules.json` decides who may do what, and `node scripts/check-rules.mjs` tests those rules against the real database. Leaving a group deletes your entry. Groups can no longer be read 30 days after someone last joined.
+
+To run your own: create a Firebase project with a Realtime Database, run `firebase deploy --only auth,database`, and put your values in `public/js/config.js`, plus your database's address in the Content-Security-Policy in `vercel.json`.
+
+A reload does not lose your place. The session comes back paused, at the same track and position, because browsers allow no sound before a tap.
 
 ## On an iPhone
 

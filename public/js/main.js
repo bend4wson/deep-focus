@@ -2,13 +2,18 @@
 import { recipe } from './recipe.js';
 import { createEngine } from './engine.js';
 import { createScene } from './scene.js';
+import { createGrid } from './grid.js';
 import { createSessionReducer, idle, planComplete, breakDue } from './session.js';
 import { emptyQueue, pickNext } from './queue.js';
 import { MODES, plays } from './modes.js';
 import * as trials from './trial.js';
+import { addTask, levelOf, mayEarn, setDone } from './progress.js';
+import { indexAt, phaseAt, playlist } from './group.js';
+import { createFriends, newRoom, roomFrom } from './friends.js';
+import { friendsConfig } from './config.js';
 import { KEY, createStore } from './store.js';
 import { validTracks } from './tracks.js';
-import { $, check, formatDuration, render, renderChosen, renderCredits, renderOpenings, renderTrial } from './ui.js';
+import { $, check, formatDuration, render, renderChosen, renderCredits, renderLevel, renderMembers, renderOpenings, renderTasks, renderTrial } from './ui.js';
 
 const HOUR = 3_600_000;
 const STILL_AFTER_MS = 4000;
@@ -23,15 +28,36 @@ let beforePick = emptyQueue;
 let isFirst = true;
 let current = null;
 let blind = null; // { mode, depth } while this session belongs to the blind test
-let muted = false;
+let live = null; // { session, items, next } while taking part in a shared session
+let connection = null; // 'connecting' | 'live' | 'offline' once in a room
+let invited = null; // a room from an invite link, not joined yet
+let busy = false; // waiting for the group server
+let unsavedMs = 0;
+let snapshotAt = 0;
+let pickUp = null; // { track, from } after a reload, until the music starts again
+let returning = null; // the shared session we were in before a reload, until the group answers
+let earned = 0; // tasks that paid in this session
 let winding = false;
 
 const engine = createEngine({
   recipe,
   getNext() {
+    if (pickUp && !live) {
+      const { track, from } = pickUp;
+      pickUp = null;
+      isFirst = false;
+      return { ...track, from };
+    }
+    if (live) {
+      const now = indexAt(live.items, friends.now());
+      const item = live.items[live.next === null ? now : Math.max(now, live.next)];
+      if (!item) return null;
+      live.next = live.items.indexOf(item) + 1;
+      return { ...item, startsAt: item.startsAt - (friends.now() - Date.now()) };
+    }
     beforePick = queue;
     const options = {
-      mode: data.mode, blocked: data.blocked, favourites: data.favourites, isFirst,
+      mode: data.mode, blocked: data.blocked, favourites: data.favourites, onlyFavourites: data.onlyFavourites, isFirst,
       openingId: openingId(), focusSeconds: (session.focusMs ?? 0) / 1000,
     };
     const picked = pickNext(queue, tracks, options, Math.random, recipe);
@@ -49,6 +75,9 @@ const engine = createEngine({
   },
   onProgress() {
     dispatch({ type: 'tick', at: Date.now() });
+    friends.beat();
+    if (Date.now() - snapshotAt > 3000) snapshot();
+    if (live) return follow();
     if (winding || !(planComplete(session) || breakDue(session))) return;
     winding = true;
     engine.windDown(() => {
@@ -62,11 +91,48 @@ const engine = createEngine({
   onInterrupted: () => pause(),
 });
 
-const scene = createScene($('water'), {
+const friends = createFriends({
+  config: friendsConfig,
+  storage: {
+    get: () => { try { return localStorage.getItem('deep-focus:friend'); } catch { return null; } },
+    set: (value) => { try { localStorage.setItem('deep-focus:friend', value); } catch { /* a new identity next time */ } },
+  },
+  onStatus(status) {
+    if (status === connection) return;
+    connection = status;
+    drawFriends();
+  },
+  onChange() {
+    const shared = friends.session();
+    if (returning) returnTo(shared);
+    if (live && !(shared && shared.start === live.session.start && shared.seed === live.session.seed)) leaveSession();
+    drawFriends();
+    draw();
+  },
+});
+
+const mood = {
   level: () => engine.level(),
   depth: () => Math.min(1, (session.focusMs ?? 0) / (recipe.settleMinutes * 60_000)),
   pace: () => MODES[data.mode].pace,
-});
+};
+const scene = createScene($('water'), mood);
+let land = null;
+
+/** Built again on each start, because its arrival belongs to the first minute of a session. */
+function drawWorld() {
+  land?.destroy();
+  land = null;
+  $('land').hidden = !data.world;
+  if (data.world) land = createGrid($('land'), mood);
+  if (data.world && !land) {
+    $('land').hidden = true;
+    data = { ...data, world: false };
+    say('This device cannot draw the moving landscape.');
+  }
+  scene.show(!land);
+  $('world').setAttribute('aria-pressed', String(Boolean(land)));
+}
 
 /** The set the current mode opens from. Reading has no fixed opening. */
 const openers = () => tracks.filter((t) => t.set === MODES[data.mode].opening);
@@ -74,7 +140,10 @@ const openingId = () => (openers().find((t) => t.id === data.openings[data.mode]
 
 function dispatch(event) {
   const before = session.status;
+  const focused = session.focusMs ?? 0;
   session = reduce(session, event);
+  if (event.type !== 'start') unsavedMs += Math.max(0, (session.focusMs ?? focused) - focused);
+  if (unsavedMs >= 20_000 || (unsavedMs && before !== session.status)) keepProgress();
   if (before !== session.status) {
     winding = false;
     if ('mediaSession' in navigator) {
@@ -82,9 +151,11 @@ function dispatch(event) {
     }
     if (session.status === 'finished') engine.stop();
     wake();
-    const focused = document.activeElement;
+    const had = document.activeElement;
     draw();
-    keepFocus(focused);
+    keepFocus(had);
+    publish();
+    snapshot();
     return;
   }
   draw();
@@ -97,35 +168,157 @@ function keepFocus(was) {
   ($(successor).hidden ? $('rating').querySelector('input') : $(successor)).focus();
 }
 
+/** Enough to carry on after a reload. */
+function snapshot(closed = false) {
+  snapshotAt = Date.now();
+  if (session.status === 'idle' || session.status === 'finished') return store.saveSession(null);
+  const shared = live?.session ?? returning;
+  store.saveSession({
+    session, queue, blind, earned, closed, savedAt: Date.now(),
+    trackId: current?.id ?? pickUp?.id, position: pickUp?.from ?? engine.position(),
+    shared: shared && { start: shared.start, seed: shared.seed },
+  });
+}
+
+/** Browsers allow no sound before a tap, so a restored session waits, paused. */
+function restore() {
+  const saved = store.loadSession(Date.now());
+  if (!saved) return;
+  ({ session, queue, blind, earned } = saved);
+  returning = saved.shared;
+  isFirst = false;
+  pickUp = { id: saved.trackId, track: null, from: saved.position };
+}
+
+function restoreTrack() {
+  if (!pickUp) return;
+  const track = tracks.find((t) => t.id === pickUp.id);
+  if (track) pickUp.track = current = track;
+  else pickUp = null;
+}
+
+function returnTo(shared) {
+  const same = shared && shared.start === returning.start && shared.seed === returning.seed;
+  if (same && !tracks.length) return;
+  returning = null;
+  pickUp = null;
+  if (!same) return dispatch({ type: 'end', at: Date.now() });
+  live = { session: shared, items: playlist(shared, tracks, recipe), next: null };
+  current = null;
+  draw();
+}
+
+function keepProgress() {
+  data = { ...data, progress: { ...data.progress, focusMs: data.progress.focusMs + unsavedMs } };
+  unsavedMs = 0;
+  save();
+  drawLevel();
+  publish();
+}
+
+const drawLevel = () => renderLevel(levelOf(data.progress, recipe));
+
+function drawTasks() {
+  const active = document.activeElement?.dataset?.task;
+  renderTasks(data.tasks, {
+    onTick(id, done) {
+      const result = setDone(data.tasks, id, done, session.status !== 'idle' && mayEarn(session.focusMs, earned, recipe));
+      if (result.earned) earned++;
+      changeTasks(result.tasks, result.earned ? 1 : 0);
+    },
+    onRemove: (id) => { changeTasks(data.tasks.filter((t) => t.id !== id)); $('new-task').focus(); },
+  });
+  if (active) document.querySelector(`[data-task="${CSS.escape(active)}"]`)?.focus();
+}
+
+function changeTasks(tasks, paid = 0) {
+  data = { ...data, tasks, progress: { ...data.progress, tasks: data.progress.tasks + paid } };
+  save();
+  drawTasks();
+  drawLevel();
+  publish();
+}
+
+const STATE = { idle: 'here', finished: 'here', playing: 'focusing', paused: 'paused', 'on-break': 'break' };
+const profile = () => ({
+  name: data.name, level: levelOf(data.progress, recipe).level, state: STATE[session.status],
+  tasks: data.tasks.map(({ text, done }) => ({ text, done })),
+});
+const publish = () => { if (inRoom()) friends.publish(profile()); };
+
+const grouped = () => data.company === 'group';
+const inRoom = () => connection !== null && data.room !== null;
+const inviteLink = () => `${location.origin}${location.pathname}#g=${data.room}`;
+
+function drawFriends() {
+  $('friends').hidden = !inRoom() || !grouped();
+  const others = friends.members().filter((m) => m.uid !== friends.uid());
+  renderMembers(others);
+  $('friends-state').textContent =
+    connection === 'offline' ? 'Reconnecting to your group.'
+    : connection === 'connecting' ? 'Connecting to your group.'
+    : others.length ? '' : 'Nobody else is here yet. Send them the link.';
+}
+
+/** Everything the idle page needs to know about the group. */
+function groupView() {
+  if (!grouped()) return { start: 'Start', mayPlan: true };
+  if (!inRoom() || invited) {
+    return { start: busy ? 'One moment' : invited || data.room ? 'Join the group' : 'Start a group', joining: true, mayPlan: false };
+  }
+  const shared = friends.session();
+  if (!shared) return { start: 'Start for everyone', mayPlan: true, planning: true };
+  const by = friends.members().find((m) => m.uid === shared.by);
+  const mine = shared.by === friends.uid();
+  const who = mine ? 'You' : by?.name ?? 'A friend';
+  const clock = (at) => new Date(at - (friends.now() - Date.now())).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const label = { focus: 'Focus', energy: 'Energy', reading: 'Reading and writing' }[shared.mode];
+  return {
+    start: 'Join the session', mayPlan: false, mayCancel: mine, shared,
+    message: `${who} set up ${label}, ${clock(shared.start)} to ${clock(shared.end)}.`,
+  };
+}
+
 function view() {
   const s = session;
-  const v = { status: s.status, message: '', track: current, favourite: data.favourites.includes(current?.id), progress: null, askRating: false, breakOver: false };
+  const v = { shared: Boolean(live || returning), music: data.music, status: s.status, message: '', track: current, favourite: data.favourites.includes(current?.id), progress: null, askRating: false, breakOver: false };
   let time;
-  if (s.status === 'idle') {
-    time = { text: `${data.hours}:00`, unit: data.hours === 1 ? 'hour' : 'hours' };
-    if (!data.hours) time = { text: '0:00', unit: 'open ended' };
+  if (s.status === 'idle' && live) {
+    const t = formatDuration(live.session.start - friends.now(), Math.ceil);
+    time = { text: t.text, unit: `${t.unit} until it starts` };
+    v.title = `Starts in ${t.text}`;
+    v.message = 'You are in. The music starts by itself.';
+  } else if (s.status === 'idle') {
+    const { shared, ...group } = groupView();
+    Object.assign(v, group);
+    if (group.planning && !data.hours) data = { ...data, hours: 4 };
+    if (shared) {
+      const t = formatDuration(shared.end - friends.now(), Math.ceil);
+      time = { text: t.text, unit: `${t.unit} left` };
+    } else time = { text: `${data.hours}:00`, unit: data.hours === 1 ? 'hour' : 'hours' };
+    if (!shared && !data.hours) time = { text: '0:00', unit: 'open ended' };
     v.title = 'Deep focus';
   } else if (s.status === 'on-break') {
     const left = s.endsAt - Date.now();
     v.breakOver = left <= 0;
     const t = formatDuration(left, Math.ceil);
     time = { text: t.text, unit: 'of break left' };
-    v.message = v.breakOver ? 'Break over. Come back when you are ready.' : 'Time for a break. Stand up and look at something far away.';
+    v.message = live ? 'Everyone is on a break. The music comes back by itself.' : v.breakOver ? 'Break over. Come back when you are ready.' : 'Time for a break. Stand up and look at something far away.';
     v.title = v.breakOver ? 'Ready when you are' : `Break, ${t.text}`;
   } else if (s.status === 'finished') {
     const t = formatDuration(s.focusMs);
     time = { text: t.text, unit: `${t.unit} focused` };
     v.askRating = Boolean(blind) && trials.canRate(s.focusMs, recipe) && data.trial.pending !== null;
-    v.message = 'Session done.';
+    v.message = `Session done. You are at level ${levelOf(data.progress, recipe).level}.`;
     if (blind && !trials.canRate(s.focusMs, recipe)) v.message = `Session done. Under ${recipe.trialMinMinutes} focused minutes, so it is not rated.`;
     v.title = 'Session done';
   } else {
-    const left = s.plannedMs === null ? null : s.plannedMs - s.focusMs;
+    const left = live ? live.session.end - friends.now() : s.plannedMs === null ? null : s.plannedMs - s.focusMs;
     const t = left === null ? formatDuration(s.focusMs) : formatDuration(left, Math.ceil);
     const what = left === null ? 'focused' : 'left';
     time = { text: t.text, unit: `${t.unit} ${what}` };
-    v.progress = left === null ? null : Math.min(1, s.focusMs / s.plannedMs);
-    if (s.status === 'paused') v.message = 'Paused';
+    v.progress = left === null ? null : live ? 1 - left / (live.session.end - live.session.start) : Math.min(1, s.focusMs / s.plannedMs);
+    if (s.status === 'paused') v.message = returning ? 'Finding your friends’ session again.' : pickUp ? 'Picked up where you left off. Press Resume.' : 'Paused';
     v.title = s.status === 'paused' ? `Paused, ${t.text} ${what}` : `${t.text} ${what} · Deep focus`;
   }
   return { ...v, figure: time.text, unit: time.unit };
@@ -134,6 +327,7 @@ function view() {
 function draw() {
   render(view());
   scene.refresh();
+  land?.refresh();
 }
 
 function say(text, retry = false) {
@@ -163,7 +357,7 @@ function pulseTarget() {
 
 function applySound() {
   engine.set({
-    volume: muted ? 0 : data.volume,
+    volume: data.music ? data.volume : 0,
     quieterDb: MODES[data.mode].quieterDb,
     noise: data.noise,
     noiseBelowDb: data.noiseBelowDb,
@@ -174,6 +368,7 @@ function applySound() {
 
 function syncSettings() {
   const running = session.status !== 'idle' && session.status !== 'finished';
+  check('company', data.company);
   check('mode', data.mode);
   check('hours', data.hours);
   check('pulses', data.pulses[data.mode]);
@@ -196,11 +391,19 @@ function syncSettings() {
   $('opening').value = openingId() ?? '';
   for (const [list, action] of [['favourites', 'Remove'], ['blocked', 'Play again']]) {
     renderChosen(list, tracks.filter((t) => data[list].includes(t.id)), action, (id) => {
-      update({ [list]: data[list].filter((other) => other !== id) });
+      const left = data[list].filter((other) => other !== id);
+      update({ [list]: left, ...(list === 'favourites' && !left.length ? { onlyFavourites: false } : {}) });
       draw();
       $('close-settings').focus();
     });
   }
+  $('blocked-section').hidden = !data.blocked.length;
+  $('only-favourites').checked = data.onlyFavourites;
+  $('only-favourites').disabled = !data.favourites.length;
+  $('favourites-hint').textContent =
+    !data.favourites.length ? 'Tap the heart beside a track while it plays and it is kept here.'
+    : data.onlyFavourites ? 'Only these play, in every mode. Sessions with friends keep their shared music.'
+    : 'These come up sooner in a session.';
   renderTrial(trials.progress(data.trial, recipe), trials.results(data.trial, recipe));
   $('end-trial').hidden = revealed || !data.trial.results.length;
   $('export').hidden = !revealed;
@@ -208,9 +411,90 @@ function syncSettings() {
   if (revealed) $('confirm-end').hidden = true;
 }
 
-function start() {
+async function start() {
   // A rating still on screen would be lost.
-  if (!tracks.length || !$('rating').hidden || (session.status !== 'idle' && session.status !== 'finished')) return;
+  if (!tracks.length || !$('rating').hidden || busy || live || (session.status !== 'idle' && session.status !== 'finished')) return;
+  if (!grouped()) return begin(data.hours ? data.hours * HOUR : null, data.breakMinutes * 60_000);
+  if (session.status === 'finished') dispatch({ type: 'reset' });
+  if (inRoom() && !invited && friends.session()) return joinSession(friends.session());
+  engine.prime(); // while this still counts as a tap; the answer below takes a moment
+  busy = true;
+  draw();
+  try {
+    if (!inRoom() || invited) await joinRoom();
+    else {
+      const from = Math.round(friends.now() + Number($('delay').value) * 60_000);
+      await friends.startSession({
+        start: from, end: from + (data.hours || 4) * HOUR, breakMinutes: data.breakMinutes, mode: data.mode,
+        seed: crypto.getRandomValues(new Uint32Array(1))[0],
+      });
+      const shared = friends.session();
+      if (shared?.by === friends.uid()) joinSession(shared);
+    }
+  } catch (error) {
+    say(error.status === 401 ? 'That group is no longer available. Ask for a new link or start your own.' : 'Could not reach your group. Check your connection and try again.');
+    if (error.status === 401) { invited = null; forgetInvite(); if (!inRoom()) update({ room: null }); }
+  }
+  busy = false;
+  draw();
+}
+
+async function joinRoom() {
+  const name = $('name').value.trim().slice(0, 24);
+  if (!name) {
+    say('Add your name first, so your friends know who you are.');
+    $('name').focus();
+    return;
+  }
+  const typed = $('invite').value.trim();
+  const pasted = typed && roomFrom(typed);
+  if (typed && !pasted) return say('That does not look like an invite link.');
+  const room = pasted || invited || data.room || newRoom();
+  if (inRoom() && room !== data.room) await friends.leave();
+  update({ name });
+  await friends.join(room, profile());
+  update({ room });
+  invited = null;
+  forgetInvite();
+  $('invite').value = '';
+  say('');
+  drawFriends();
+}
+
+function joinSession(shared) {
+  live = { session: shared, items: playlist(shared, tracks, recipe), next: null };
+  if (data.mode !== shared.mode) update({ mode: shared.mode });
+  engine.prime();
+  follow();
+  draw();
+}
+
+/** Keeps this player in step with the shared session. */
+function follow() {
+  if (!live) return;
+  const { phase, until } = phaseAt(live.session, friends.now(), recipe);
+  const { status } = session;
+  if (phase === 'over') return leaveSession();
+  if (phase === 'waiting') return draw();
+  if (status === 'idle') begin(null, 0);
+  if (phase === 'break' && session.status === 'playing') {
+    engine.hush(true, 8);
+    dispatch({ type: 'break', at: Date.now(), endsAt: until - (friends.now() - Date.now()) });
+  } else if (phase === 'focus' && status === 'on-break') {
+    dispatch({ type: 'end-break', at: Date.now() });
+    engine.hush(false, recipe.breakResumeFadeSeconds);
+  }
+}
+
+function leaveSession() {
+  if (!live) return;
+  live = null;
+  engine.hush(false, 0.1);
+  if (session.status === 'idle') draw();
+  else dispatch({ type: 'end', at: Date.now() });
+}
+
+function begin(plannedMs, breakEveryMs) {
   blind = null;
   if (data.pulses[data.mode] === 'blind' && !trials.isRevealed(data.trial, recipe)) {
     data = { ...data, trial: trials.assign(data.trial, Math.random, recipe) };
@@ -221,10 +505,10 @@ function start() {
   current = null;
   say('');
   dispatch({
-    type: 'start', at: Date.now(),
-    plannedMs: data.hours ? data.hours * HOUR : null,
-    breakEveryMs: data.breakMinutes * 60_000,
+    type: 'start', at: Date.now(), plannedMs, breakEveryMs,
   });
+  earned = 0;
+  if (land) drawWorld();
   applySound();
   engine.start();
   syncSettings();
@@ -236,27 +520,42 @@ function pause() {
 }
 
 function resume() {
+  if (returning || (pickUp && !pickUp.track && !tracks.length)) return;
   say('');
   dispatch({ type: 'resume', at: Date.now() });
-  engine.resume();
+  applySound(); // the engine may be new after a reload
+  if (!live) return pickUp || !current ? engine.start() : engine.resume();
+  live.next = null; // come back in where the others are
+  engine.start();
+  follow();
 }
 
 function toggle() {
   if (session.status === 'playing') pause();
   else if (session.status === 'paused') resume();
-  else if (session.status === 'on-break') endBreak('end-break');
+  else if (session.status === 'on-break') { if (!live) endBreak('end-break'); }
   else start();
 }
 
 function endBreak(type) {
   dispatch({ type, at: Date.now() });
+  if (pickUp || !current) { // reloaded during the break
+    pickUp = null;
+    applySound();
+    return engine.start();
+  }
   engine.next(); // swapped while still silent, so the slow fade below is the only fade
   engine.resume(recipe.breakResumeFadeSeconds);
 }
 
 function next() {
-  if (session.status !== 'playing' && session.status !== 'paused') return;
+  if (live || (session.status !== 'playing' && session.status !== 'paused')) return;
   winding = false;
+  if (pickUp) {
+    pickUp = null;
+    current = null;
+    return resume();
+  }
   engine.next();
 }
 
@@ -264,8 +563,15 @@ function toggleFavourite() {
   if (!current || (session.status !== 'playing' && session.status !== 'paused')) return;
   const { id, title } = current;
   const had = data.favourites.includes(id);
-  update({ favourites: had ? data.favourites.filter((other) => other !== id) : [...data.favourites, id] });
+  const favourites = had ? data.favourites.filter((other) => other !== id) : [...data.favourites, id];
+  update({ favourites, onlyFavourites: data.onlyFavourites && favourites.length > 0 });
   say(had ? `${title} is no longer a favourite.` : `${title} is a favourite. It will come up sooner.`);
+  draw();
+}
+
+function toggleMusic() {
+  update({ music: !data.music });
+  applySound();
   draw();
 }
 
@@ -287,7 +593,58 @@ function bind() {
   $('toggle').addEventListener('click', toggle);
   $('next').addEventListener('click', next);
   $('favourite').addEventListener('click', toggleFavourite);
-  $('end').addEventListener('click', () => dispatch({ type: 'end', at: Date.now() }));
+  $('end').addEventListener('click', () => {
+    returning = null;
+    if (live) leaveSession();
+    else dispatch({ type: 'end', at: Date.now() });
+  });
+  $('music').addEventListener('click', toggleMusic);
+  $('world').addEventListener('click', () => { update({ world: !data.world }); drawWorld(); });
+  $('company').addEventListener('change', (event) => {
+    update({ company: event.target.value });
+    if (!grouped() && inRoom()) { // solo means nobody sees you; the group is kept for next time
+      connection = null;
+      friends.leave().catch(() => {});
+    }
+    connect();
+    drawFriends();
+    draw();
+  });
+  $('name').addEventListener('keydown', (event) => { if (event.key === 'Enter') start(); });
+  $('invite').addEventListener('keydown', (event) => { if (event.key === 'Enter') start(); });
+  $('add-task').addEventListener('submit', (event) => {
+    event.preventDefault();
+    const tasks = addTask(data.tasks, $('new-task').value, crypto.randomUUID());
+    if (tasks === data.tasks) return $('new-task').value.trim() ? say('Twenty tasks is the most. Clear the finished ones first.') : undefined;
+    $('new-task').value = '';
+    changeTasks(tasks);
+  });
+  $('clear-done').addEventListener('click', () => { changeTasks(data.tasks.filter((t) => !t.done)); $('new-task').focus(); });
+  $('copy-invite').addEventListener('click', async () => {
+    try {
+      if (navigator.share && matchMedia('(pointer: coarse)').matches) await navigator.share({ title: 'Focus with me', url: inviteLink() });
+      else {
+        await navigator.clipboard.writeText(inviteLink());
+        say('Link copied. Anyone who has it can join.');
+      }
+    } catch (error) {
+      if (error.name !== 'AbortError') say(inviteLink());
+    }
+  });
+  $('leave').addEventListener('click', async () => {
+    if (!confirm('Leave this group? Your name and tasks are removed from it.')) return;
+    leaveSession();
+    try {
+      await friends.leave();
+    } catch {
+      say('You left, but your entry could not be removed because the connection failed. It disappears when the group expires.');
+    }
+    connection = null;
+    update({ room: null });
+    drawFriends();
+    draw();
+  });
+  $('cancel-session').addEventListener('click', () => friends.cancelSession().catch(() => say('Could not end it. Check your connection.')));
   $('resume-break').addEventListener('click', () => endBreak('end-break'));
   $('skip-break').addEventListener('click', () => endBreak('skip-break'));
   $('again').addEventListener('click', () => {
@@ -315,7 +672,7 @@ function bind() {
     update({ mode: event.target.value });
     applySound();
     dropPreload();
-    if (current && !plays(data.mode, current)) next();
+    if (current && !data.onlyFavourites && !plays(data.mode, current)) next();
     draw();
   });
   $('hours').addEventListener('change', (event) => {
@@ -334,19 +691,29 @@ function bind() {
   $('depth').addEventListener('input', (event) => { update({ depth: Number(event.target.value) }); applySound(); });
   $('noise').addEventListener('change', (event) => { update({ noise: event.target.checked }); applySound(); });
   $('noise-level').addEventListener('input', (event) => { update({ noiseBelowDb: -Number(event.target.value) }); applySound(); });
-  $('volume').addEventListener('input', (event) => { muted = false; update({ volume: Number(event.target.value) }); applySound(); });
+  $('volume').addEventListener('input', (event) => { update({ volume: Number(event.target.value), music: true }); applySound(); draw(); });
   $('breaks').addEventListener('change', (event) => {
     update({ breakMinutes: Number(event.target.value) });
     dispatch({ type: 'configure', breakEveryMs: data.breakMinutes * 60_000 });
   });
   $('opening').addEventListener('change', (event) => update({ openings: { ...data.openings, [data.mode]: event.target.value } }));
 
-  $('open-settings').addEventListener('click', () => {
+  $('only-favourites').addEventListener('change', (event) => {
+    update({ onlyFavourites: event.target.checked });
+    dropPreload();
+    const fits = data.onlyFavourites ? data.favourites.includes(current?.id) : plays(data.mode, current ?? {});
+    if (current && !fits) next();
+  });
+
+  const openSettings = (section) => {
     syncSettings();
     $('confirm-end').hidden = true;
     $('settings').showModal();
+    $('settings').scrollTop = section ? section.offsetTop - 80 : 0;
     wake();
-  });
+  };
+  $('open-settings').addEventListener('click', () => openSettings());
+  $('open-favourites').addEventListener('click', () => openSettings($('favourites-section')));
   $('settings').addEventListener('click', (event) => {
     const backdrop = event.target === $('settings') && event.offsetX < 0;
     if (!backdrop && !event.target.closest('#close-settings')) return;
@@ -408,11 +775,7 @@ function bind() {
     if (event.code === 'Space') { event.preventDefault(); toggle(); }
     else if (event.key.toLowerCase() === 'n') next();
     else if (event.key.toLowerCase() === 'f') toggleFavourite();
-    else if (event.key.toLowerCase() === 'm') {
-      muted = !muted;
-      applySound();
-      say(muted ? 'Muted' : '');
-    }
+    else if (event.key.toLowerCase() === 'm') toggleMusic();
   });
   // After a mouse or touch click, let go of focus so shortcuts and fading keep working.
   document.addEventListener('click', (event) => {
@@ -423,17 +786,25 @@ function bind() {
     document.addEventListener(type, wake, { passive: true });
   }
   document.addEventListener('pointerdown', () => engine.revive());
-  document.addEventListener('visibilitychange', () => { engine.revive(); draw(); });
+  document.addEventListener('visibilitychange', () => { engine.revive(); if (!document.hidden) friends.wake(); follow(); draw(); });
+  window.addEventListener('pagehide', () => { if (unsavedMs) keepProgress(); snapshot(true); friends.away(); });
+  window.addEventListener('hashchange', readInvite);
   // Another tab saved something: take it over, or our next save would undo it.
   window.addEventListener('storage', (event) => {
     if (event.key !== KEY) return;
     data = store.load();
+    drawLevel();
+    drawTasks();
     syncSettings();
     applySound();
     draw();
   });
   // The break countdown needs a clock of its own; focus time does not (it follows the audio).
-  setInterval(() => { if (session.status === 'on-break') draw(); }, 1000);
+  setInterval(() => {
+    follow();
+    if (session.status === 'on-break' || (session.status === 'idle' && grouped())) draw();
+  }, 1000);
+  setInterval(() => { if (inRoom()) drawFriends(); }, 30_000);
 
   if ('mediaSession' in navigator) {
     navigator.mediaSession.setActionHandler('play', () => { if (session.status !== 'playing') toggle(); });
@@ -442,16 +813,55 @@ function bind() {
   }
 }
 
+const forgetInvite = () => { if (location.hash) history.replaceState(null, '', location.pathname); };
+
+function readInvite() {
+  const room = roomFrom(location.hash);
+  if (!room) return;
+  if (room === data.room) forgetInvite();
+  else invited = room; // the address keeps it until you join, so a reload does not lose it
+  update({ company: 'group' });
+  connect();
+  draw();
+}
+
+/** Back into the group from last time. */
+async function connect() {
+  if (!grouped() || !data.room || !data.name || invited || inRoom()) return;
+  connection = 'connecting';
+  try {
+    await friends.join(data.room, profile());
+  } catch (error) {
+    connection = null;
+    if (error.status === 401) {
+      update({ room: null });
+      say('Your last group has expired. Start a new one when you like.');
+    } else say('Could not reach your group. Press the button to try again.');
+  }
+  drawFriends();
+  draw();
+}
+
 async function init() {
   bind();
+  $('name').value = data.name;
+  restore();
+  readInvite();
   draw();
+  drawLevel();
+  drawTasks();
+  drawWorld();
   syncSettings();
+  connect();
   try {
     const response = await fetch('tracks.json');
     if (!response.ok) throw new Error(response.statusText);
     tracks = validTracks(await response.json(), document.baseURI);
     renderCredits(tracks);
+    restoreTrack();
+    if (returning && connection === 'live') returnTo(friends.session());
     syncSettings();
+    draw();
   } catch {
     say('The track list would not load.', true);
   }

@@ -2,8 +2,11 @@
 import { recipe } from './recipe.js';
 import { MODES } from './modes.js';
 import { CONDITIONS, newTrial } from './trial.js';
+import { MAX_TASKS, MAX_TASK_LENGTH, newProgress } from './progress.js';
+import { ROOM } from './friends.js';
 
 export const KEY = 'deep-focus:v1';
+const SESSION_KEY = 'deep-focus:session';
 
 export const HOURS = Object.freeze([1, 2, 4, 6, 8, 0]); // 0 is open ended
 export const BREAKS = Object.freeze([0, 50, 60, 90]);
@@ -18,11 +21,19 @@ export const defaults = () => ({
   noise: false,
   noiseBelowDb: recipe.noiseBelowMusicDb,
   volume: 0.8,
+  music: true,
+  world: false,
   breakMinutes: recipe.breakEveryMinutes,
   openings: eachMode(() => null),
   blocked: [],
   favourites: [],
+  onlyFavourites: false,
   trial: newTrial(),
+  tasks: [],
+  progress: newProgress(),
+  company: 'solo',
+  name: '',
+  room: null,
 });
 
 const oneOf = (value, allowed, fallback) => (allowed.includes(value) ? value : fallback);
@@ -44,6 +55,12 @@ function validTrial(t) {
   };
 }
 
+const validTasks = (list) =>
+  (Array.isArray(list) ? list : [])
+    .filter((t) => isObject(t) && typeof t.id === 'string' && typeof t.text === 'string' && t.text)
+    .slice(0, MAX_TASKS)
+    .map((t) => ({ id: t.id, text: t.text.slice(0, MAX_TASK_LENGTH), done: t.done === true, paid: t.paid === true }));
+
 export function validate(raw) {
   const d = defaults();
   if (!isObject(raw)) return d;
@@ -55,6 +72,8 @@ export function validate(raw) {
     noise: typeof raw.noise === 'boolean' ? raw.noise : d.noise,
     noiseBelowDb: within(raw.noiseBelowDb, 6, 30, d.noiseBelowDb),
     volume: within(raw.volume, 0, 1, d.volume),
+    music: raw.music !== false,
+    world: raw.world === true,
     breakMinutes: oneOf(raw.breakMinutes, BREAKS, d.breakMinutes),
     openings: eachMode((mode) => {
       // Before there were several, the only opening was the focus one.
@@ -63,7 +82,42 @@ export function validate(raw) {
     }),
     blocked: ids(raw.blocked),
     favourites: ids(raw.favourites),
+    onlyFavourites: raw.onlyFavourites === true,
     trial: validTrial(raw.trial),
+    tasks: validTasks(raw.tasks),
+    progress: {
+      focusMs: within(raw.progress?.focusMs, 0, 1e13, 0),
+      tasks: within(raw.progress?.tasks, 0, 1e7, 0),
+    },
+    company: oneOf(raw.company, ['solo', 'group'], d.company),
+    name: typeof raw.name === 'string' ? raw.name.slice(0, 24) : '',
+    room: typeof raw.room === 'string' && ROOM.test(raw.room) ? raw.room : null,
+  };
+}
+
+const RUNNING = ['playing', 'paused', 'on-break'];
+const KEEP_MS = 12 * 3_600_000;
+
+/** A session interrupted by a reload, or null. While another tab is still playing it, it is not ours to take. */
+export function validSnapshot(raw, now) {
+  const s = raw?.session;
+  if (!isObject(s) || !RUNNING.includes(s.status) || !(now - raw.savedAt < KEEP_MS)) return null;
+  if (s.status === 'playing' && !raw.closed && now - raw.savedAt < 8000) return null;
+  const number = (value) => within(value, 0, 1e14, 0);
+  const session = {
+    status: s.status === 'on-break' ? 'on-break' : 'paused',
+    plannedMs: s.plannedMs === null ? null : number(s.plannedMs), breakEveryMs: number(s.breakEveryMs),
+    focusMs: number(s.focusMs), sinceBreakMs: number(s.sinceBreakMs), breaksTaken: number(s.breaksTaken), lastAt: now,
+  };
+  if (s.status === 'on-break') session.endsAt = number(s.endsAt);
+  return {
+    session,
+    trackId: typeof raw.trackId === 'string' ? raw.trackId : null,
+    position: number(raw.position),
+    queue: { played: ids(raw.queue?.played), last: typeof raw.queue?.last === 'string' ? raw.queue.last : null },
+    blind: isObject(raw.blind) && Object.hasOwn(MODES, raw.blind.mode) ? { mode: raw.blind.mode, depth: within(raw.blind.depth, 0, 1, recipe.pulseDepth) } : null,
+    earned: number(raw.earned),
+    shared: isObject(raw.shared) ? { start: number(raw.shared.start), seed: number(raw.shared.seed) } : null,
   };
 }
 
@@ -76,6 +130,20 @@ export function createStore(getStorage = () => globalThis.localStorage) {
       } catch {
         return defaults();
       }
+    },
+    loadSession(now) {
+      try {
+        return validSnapshot(JSON.parse(getStorage().getItem(SESSION_KEY)), now);
+      } catch {
+        return null;
+      }
+    },
+    /** null forgets it. */
+    saveSession(snapshot) {
+      try {
+        if (snapshot) getStorage().setItem(SESSION_KEY, JSON.stringify(snapshot));
+        else getStorage().removeItem(SESSION_KEY);
+      } catch { /* a reload will start afresh */ }
     },
     save(data) {
       try {

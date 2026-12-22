@@ -16,9 +16,17 @@
 </head>
 <body>
   <canvas id="water" aria-hidden="true"></canvas>
+  <canvas id="land" aria-hidden="true" hidden></canvas>
 
   <header class="fades">
     <h1>Deep focus</h1>
+    <button type="button" id="world" class="round" aria-label="Moving landscape" title="Moving landscape" aria-pressed="false">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 14h18M7 14a5 5 0 0 1 10 0M12 5V3M5 7.500L3.500 6M19 7.500L20.500 6M7 18h10M10 21.500h4"/></svg>
+    </button>
+    <button type="button" id="open-favourites" aria-haspopup="dialog">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19.5C6.5 15.6 4 12.8 4 9.6A4.1 4.1 0 0 1 8.1 5.5c1.6 0 3 .8 3.9 2.2.9-1.4 2.3-2.2 3.9-2.2A4.1 4.1 0 0 1 20 9.6c0 3.2-2.5 6-8 9.9z"/></svg>
+      <span>Favourites</span>
+    </button>
     <button type="button" id="open-settings" class="round" aria-label="Settings" aria-haspopup="dialog">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h9M19 8h1M4 16h1M11 16h9"/><circle cx="16" cy="8" r="3"/><circle cx="8" cy="16" r="3"/></svg>
     </button>
@@ -35,6 +43,18 @@
     </div>
     <progress id="progress" max="1" value="0" aria-label="Session progress" hidden></progress>
 
+    <fieldset class="segmented fades" id="company">
+      <legend class="sr">Company</legend>
+      <label><input type="radio" name="company" value="solo"><span>Solo</span></label>
+      <label><input type="radio" name="company" value="group"><span>With friends</span></label>
+    </fieldset>
+
+    <div id="join" class="join" hidden>
+      <label class="row">Your name <input type="text" id="name" maxlength="24" autocomplete="nickname"></label>
+      <label class="row" id="invite-row">Invite link, if you have one <input type="text" id="invite" autocomplete="off" spellcheck="false"></label>
+      <p class="hint">Anyone with the group's link can see your name, level, tasks and whether you are focusing. They are stored with Google Firebase in Belgium until you leave the group.</p>
+    </div>
+
     <div id="choices" class="fades choices">
       <fieldset class="segmented" id="mode">
         <legend class="sr">Mode</legend>
@@ -49,8 +69,15 @@
         <label><input type="radio" name="hours" value="4"><span>4 h</span></label>
         <label><input type="radio" name="hours" value="6"><span>6 h</span></label>
         <label><input type="radio" name="hours" value="8"><span>8 h</span></label>
-        <label><input type="radio" name="hours" value="0"><span>Open</span></label>
+        <label id="open-ended"><input type="radio" name="hours" value="0"><span>Open</span></label>
       </fieldset>
+      <label id="delay-row" class="row">Starts <select id="delay">
+        <option value="0">now</option>
+        <option value="5">in 5 minutes</option>
+        <option value="15">in 15 minutes</option>
+        <option value="30">in 30 minutes</option>
+        <option value="60">in an hour</option>
+      </select></label>
     </div>
 
     <div class="fades actions">
@@ -64,11 +91,16 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l9 6-9 6zM18 6v12"/></svg>
         Next
       </button>
+      <button type="button" id="music" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/><path class="icon-off" d="M4 4l16 16"/></svg>
+        <span id="music-label">Music off</span>
+      </button>
       <button type="button" id="block" hidden>
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M6.5 6.5l11 11"/></svg>
         Don't play this again
       </button>
       <button type="button" id="end" class="bare" hidden>End session</button>
+      <button type="button" id="cancel-session" class="bare" hidden>End it for everyone</button>
 
       <button type="button" id="resume-break" class="primary" hidden>Resume now</button>
       <button type="button" id="skip-break" hidden>Skip this break</button>
@@ -110,7 +142,32 @@
     <p class="note"><span id="note" role="status"></span> <button type="button" id="retry" hidden>Try again</button></p>
   </main>
 
-  <p class="keys fades">Space plays or pauses. N is next. F is favourite. M mutes.</p>
+  <aside aria-label="Tasks and friends">
+    <div class="level">
+      <p><strong id="level">Level 1</strong> <span id="level-left"></span></p>
+      <progress id="level-progress" max="1" value="0" aria-label="Progress to the next level"></progress>
+    </div>
+
+    <h2 id="tasks-title">Your tasks</h2>
+    <ul id="tasks" class="tasks" aria-labelledby="tasks-title"></ul>
+    <form id="add-task" class="add">
+      <input type="text" id="new-task" maxlength="80" autocomplete="off" aria-label="New task" placeholder="Break it into small steps">
+      <button type="submit">Add</button>
+    </form>
+    <button type="button" id="clear-done" class="bare small" hidden>Clear finished tasks</button>
+
+    <div id="friends" hidden>
+      <h2>Friends</h2>
+      <p id="friends-state" class="hint" role="status"></p>
+      <ul id="members" class="members"></ul>
+      <div class="actions">
+        <button type="button" id="copy-invite">Copy invite link</button>
+        <button type="button" id="leave" class="bare">Leave the group</button>
+      </div>
+    </div>
+  </aside>
+
+  <p class="keys fades">Space plays or pauses. N is next. F is favourite. M turns the music off or on.</p>
 
   <dialog id="settings" aria-labelledby="settings-title">
     <div class="sheet-head">
@@ -119,6 +176,13 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
       </button>
     </div>
+
+    <section id="favourites-section">
+      <h3>Favourites</h3>
+      <label class="check"><input type="checkbox" id="only-favourites"> Play only my favourites</label>
+      <p class="hint" id="favourites-hint"></p>
+      <ul id="favourites" class="list"></ul>
+    </section>
 
     <section>
       <h3>Sound</h3>
@@ -151,12 +215,6 @@
         <label class="row">Opening track <select id="opening"></select></label>
         <p class="hint">The same opening every time, on purpose: a familiar start is a cue to begin. Focus and Energy each keep their own.</p>
       </div>
-    </section>
-
-    <section id="favourites-section" hidden>
-      <h3>Favourites</h3>
-      <p class="hint">These come up sooner in a session.</p>
-      <ul id="favourites" class="list"></ul>
     </section>
 
     <section id="blocked-section" hidden>
@@ -198,6 +256,12 @@
         <dd>They rest on one 2024 study, with authors employed by Brain.fm, where the benefit was mainly for people with more ADHD symptoms. Weak evidence. The blind test is how you find out about you.</dd>
         <dt>Pink noise</dt>
         <dd>Noise helps people with ADHD traits a little and slightly harms others. Moderate evidence, so it starts off.</dd>
+        <dt>Tasks and levels</dt>
+        <dd>Tracking progress helps people reach goals, more so when they report it to someone. Moderate evidence. You get 1 point per focused minute and 10 per finished task, up to one task every 10 minutes. There is no ranking, because rankings can put people off.</dd>
+        <dt>Focusing with friends</dt>
+        <dd>Company seems to help a little with simple work and can get in the way of hard problems. Nobody has tested silent online sessions of several hours properly. Weak evidence.</dd>
+        <dt>Moving landscape</dt>
+        <dd>For the pleasure of it. No study we found shows that a moving scene on a laptop improves focus, and movement can distract, so it starts off, and slows and dims as you settle.</dd>
         <dt>Long days</dt>
         <dd>Nothing here is proven for sessions of 4 to 8 hours.</dd>
         <dt>Looking after your ears</dt>
@@ -211,7 +275,7 @@
         <dt>Space</dt><dd>Start, pause or resume</dd>
         <dt>N</dt><dd>Next track</dd>
         <dt>F</dt><dd>Favourite this track, or undo it</dd>
-        <dt>M</dt><dd>Mute or unmute</dd>
+        <dt>M</dt><dd>Turn the music off or on</dd>
         <dt>Escape</dt><dd>Close this panel</dd>
       </dl>
       <p class="hint">Shortcuts are ignored while you are typing or a control has focus.</p>
