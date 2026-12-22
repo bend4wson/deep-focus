@@ -1,0 +1,84 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { emptyQueue, pickNext } from '../public/js/queue.js';
+
+const make = (n, set) =>
+  Array.from({ length: n }, (_, i) => ({ id: `${set}${i}`, set, artist: `artist${i % 5}`, bpm: 70 + ((i * 13) % 60), seconds: 180 + ((i * 41) % 240) }));
+const flow = make(12, 'flow');
+const quiet = make(6, 'quiet');
+const tracks = [...flow, ...quiet];
+const large = [...make(70, 'flow'), ...make(30, 'quiet')];
+
+function seeded(seed) {
+  return () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+}
+
+function play(seconds, options, seed = 1, list = tracks) {
+  const rng = seeded(seed);
+  let queue = emptyQueue;
+  const played = [];
+  for (let t = 0; t < seconds; ) {
+    const picked = pickNext(queue, list, { ...options, focusSeconds: t, isFirst: !played.length }, rng);
+    queue = picked.queue;
+    played.push({ ...picked.track, at: t });
+    t += picked.track.seconds;
+  }
+  return played;
+}
+
+test('8 hours: opens with the chosen track, never repeats immediately, and uses the pool before repeating', () => {
+  for (let seed = 1; seed <= 50; seed++) {
+    const played = play(8 * 3600, { mode: 'focus', openingId: flow[2].id }, seed);
+    assert.equal(played[0].id, flow[2].id);
+    const heard = new Set();
+    played.forEach((track, i) => {
+      assert.notEqual(track.id, played[i - 1]?.id);
+      if (heard.has(track.id)) {
+        const eligible = track.at >= 600 ? tracks : flow;
+        const unheard = eligible.filter((t) => !heard.has(t.id));
+        assert.deepEqual(unheard, [], `seed ${seed}: ${track.id} repeated early`);
+        heard.clear();
+      }
+      heard.add(track.id);
+    });
+  }
+});
+
+test('a library of 100 tracks plays 8 hours without repeating', () => {
+  const played = play(8 * 3600, { mode: 'focus' }, 4, large);
+  assert.equal(new Set(played.map((t) => t.id)).size, played.length);
+});
+
+test('quiet tracks wait about ten minutes in focus mode, and reading mode plays only them', () => {
+  for (let seed = 1; seed <= 20; seed++) {
+    assert.ok(play(8 * 3600, { mode: 'focus' }, seed).every((t) => t.at >= 600 || t.set === 'flow'));
+    assert.ok(play(8 * 3600, { mode: 'reading' }, seed).every((t) => t.set === 'quiet'));
+  }
+});
+
+test('blocked tracks never play, unless every track is blocked', () => {
+  const blocked = [flow[0].id, quiet[0].id];
+  assert.ok(play(8 * 3600, { mode: 'focus', blocked, openingId: flow[0].id }).every((t) => !blocked.includes(t.id)));
+  const everything = tracks.map((t) => t.id);
+  assert.ok(play(3600, { mode: 'focus', blocked: everything }).length > 5);
+});
+
+test('two tracks alternate, one track repeats, none gives nothing', () => {
+  const two = play(3600, { mode: 'focus' }, 3, flow.slice(0, 2));
+  two.forEach((t, i) => assert.notEqual(t.id, two[i - 1]?.id));
+  assert.equal(new Set(play(2000, { mode: 'focus' }, 3, flow.slice(0, 1)).map((t) => t.id)).size, 1);
+  assert.equal(pickNext(emptyQueue, [], { mode: 'focus' }, Math.random).track, null);
+});
+
+test('prefers a small tempo step and a different artist', () => {
+  const t = (id, bpm, artist) => ({ id, bpm, artist, set: 'flow', seconds: 200 });
+  const list = [t('a', 100, 'x'), t('near', 102, 'y'), t('far', 160, 'y'), t('same', 100, 'x')];
+  const rng = seeded(9);
+  const counts = { near: 0, far: 0, same: 0 };
+  for (let i = 0; i < 300; i++) counts[pickNext({ played: ['a'], last: 'a' }, list, { mode: 'focus' }, rng).track.id]++;
+  assert.equal(counts.same, 0);
+  assert.ok(counts.near > counts.far * 10);
+});

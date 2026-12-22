@@ -1,0 +1,28 @@
+// The track list is data from outside: keep only what is safe to play.
+export const AUDIO_HOST = 'https://bend4wson.github.io'; // the only origin besides our own; matches the CSP
+
+/** base is the page URL. Files may be relative to it or absolute on the audio host. */
+export function validTracks(list, base) {
+  const own = new URL(base).origin;
+  const playable = (file) => {
+    if (typeof file !== 'string' || !file) return false;
+    try {
+      const { origin } = new URL(file, base);
+      return origin === own || origin === AUDIO_HOST;
+    } catch {
+      return false;
+    }
+  };
+  return (Array.isArray(list) ? list : []).filter(
+    (t) => t && typeof t.id === 'string' && typeof t.title === 'string' && typeof t.artist === 'string' &&
+      (t.set === 'flow' || t.set === 'quiet') && t.bpm > 0 && playable(t.file),
+  );
+}
+
+/** [[artist, tracks]] with artists and titles in alphabetical order. */
+export function byArtist(tracks) {
+  const groups = Map.groupBy(tracks, (t) => t.artist);
+  return [...groups]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([artist, own]) => [artist, own.toSorted((a, b) => a.title.localeCompare(b.title))]);
+}

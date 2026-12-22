@@ -1,0 +1,44 @@
+// Pure track picker. A queue is { played: id[], last: id|null }.
+import { recipe } from './recipe.js';
+
+export const emptyQueue = Object.freeze({ played: [], last: null });
+
+export function pickNext(queue, tracks, options, rng, rules = recipe) {
+  const { mode, focusSeconds = 0, openingId = null, isFirst = false, blocked = [] } = options;
+
+  const wanted = tracks.filter((t) =>
+    mode === 'reading' ? t.set === 'quiet' : t.set === 'flow' || focusSeconds >= rules.quietAfterSeconds,
+  );
+  const base = wanted.length ? wanted : tracks;
+  const unblocked = base.filter((t) => !blocked.includes(t.id));
+  const pool = unblocked.length ? unblocked : base;
+  if (!pool.length) return { track: null, queue };
+
+  if (isFirst && mode === 'focus') {
+    const opening = pool.find((t) => t.id === openingId);
+    if (opening) return take(queue.played, opening);
+  }
+
+  let played = queue.played;
+  let fresh = pool.filter((t) => !played.includes(t.id));
+  if (!fresh.length) {
+    played = played.filter((id) => !pool.some((t) => t.id === id));
+    fresh = pool;
+  }
+  const notLast = fresh.filter((t) => t.id !== queue.last);
+  // A lone fresh track that just played: repeat something older rather than it.
+  const candidates = notLast.length ? notLast : pool.length > 1 ? pool.filter((t) => t.id !== queue.last) : pool;
+
+  const previous = tracks.find((t) => t.id === queue.last);
+  const otherArtist = candidates.filter((t) => t.artist !== previous?.artist);
+  const choices = otherArtist.length ? otherArtist : candidates;
+
+  const weights = choices.map((t) => (previous ? 1 / (1 + ((t.bpm - previous.bpm) / rules.bpmStepScale) ** 2) : 1));
+  let roll = rng() * weights.reduce((a, b) => a + b, 0);
+  const index = weights.findIndex((w) => (roll -= w) < 0);
+  return take(played, choices[index < 0 ? choices.length - 1 : index]);
+}
+
+function take(played, track) {
+  return { track, queue: { played: [...new Set([...played, track.id])], last: track.id } };
+}
