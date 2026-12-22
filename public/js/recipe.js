@@ -34,6 +34,10 @@ const table = {
   musicReferenceDb: [-19, 'design', 'Loudness the bundled tracks are normalised to.'],
   readingQuieterDb: [6, 'moderate', 'Background sound competes with reading, so play it lower.'],
 
+  xpPerMinute: [1, 'design', 'Time focused is what counts most.'],
+  xpPerTask: [10, 'design', 'Reporting progress on a goal is linked to reaching it. The number of points is our choice.'],
+  minutesPerPaidTask: [10, 'design', 'Tasks cannot be split up to earn more.'],
+
   settleMinutes: [90, 'design', 'How long the water takes to go still.'],
   trialPerCondition: [35, 'design', 'Differences under about half a point will still look like chance.'],
   trialMinMinutes: [20, 'design', 'Shorter sessions say too little to rate.'],

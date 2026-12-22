@@ -1,0 +1,47 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "rooms": {
+      "$room": {
+        ".read": "auth != null && $room.matches(/^[A-Za-z0-9_-]{22}$/) && (!data.exists() || data.child('expires').val() > now)",
+        ".write": "auth != null && data.exists() && data.child('expires').val() < now && !newData.exists()",
+        "expires": {
+          ".write": "auth != null && $room.matches(/^[A-Za-z0-9_-]{22}$/) && newData.exists() && (!data.exists() || data.val() > now) && newData.parent().child('members').child(auth.uid).exists()",
+          ".validate": "newData.isNumber() && newData.val() > now && newData.val() <= now + 2764800000"
+        },
+        "session": {
+          ".write": "auth != null && data.parent().child('members').child(auth.uid).exists() && data.parent().child('expires').val() > now && (!data.exists() || data.child('end').val() < now || data.child('by').val() === auth.uid)",
+          ".validate": "newData.hasChildren(['start', 'end', 'breakMinutes', 'mode', 'seed', 'by'])",
+          "start": { ".validate": "newData.isNumber() && newData.val() > now - 60000 && newData.val() <= now + 7200000" },
+          "end": { ".validate": "newData.isNumber() && newData.val() > newData.parent().child('start').val() && newData.val() <= newData.parent().child('start').val() + 28800000" },
+          "breakMinutes": { ".validate": "newData.isNumber() && (newData.val() === 0 || newData.val() === 50 || newData.val() === 60 || newData.val() === 90)" },
+          "mode": { ".validate": "newData.isString() && newData.val().matches(/^(focus|energy|reading)$/)" },
+          "seed": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() < 4294967296" },
+          "by": { ".validate": "newData.val() === auth.uid" },
+          "$other": { ".validate": false }
+        },
+        "members": {
+          "$uid": {
+            ".write": "auth != null && auth.uid === $uid && $room.matches(/^[A-Za-z0-9_-]{22}$/) && (!newData.exists() || newData.parent().parent().child('expires').val() > now)",
+            ".validate": "newData.hasChildren(['name', 'level', 'state', 'seen'])",
+            "name": { ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 24" },
+            "level": { ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 999" },
+            "state": { ".validate": "newData.isString() && newData.val().matches(/^(here|focusing|paused|break|away)$/)" },
+            "seen": { ".validate": "newData.val() === now" },
+            "tasks": {
+              "$task": {
+                ".validate": "$task.matches(/^t[01][0-9]$/) && newData.hasChildren(['text', 'done'])",
+                "text": { ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 80" },
+                "done": { ".validate": "newData.isBoolean()" },
+                "$other": { ".validate": false }
+              }
+            },
+            "$other": { ".validate": false }
+          }
+        },
+        "$other": { ".validate": false }
+      }
+    }
+  }
+}
