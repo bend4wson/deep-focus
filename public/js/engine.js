@@ -7,7 +7,8 @@ const gainFromDb = (db) => 10 ** (db / 20);
 
 /**
  * getNext() returns the next track or null. onTrack(track) fires when a track becomes audible.
- * onProgress() fires while audio is actually moving. onFail() after repeated load failures.
+ * onProgress() fires while audio is actually moving. onFail() when there is silence because nothing loads;
+ * the engine keeps trying, and onTrack fires again once it succeeds.
  * onInterrupted() when something outside the app stops playback.
  */
 export function createEngine({ recipe = defaultRecipe, getNext, onTrack, onProgress, onFail, onInterrupted }) {
@@ -18,6 +19,9 @@ export function createEngine({ recipe = defaultRecipe, getNext, onTrack, onProgr
   let fading = null; // { until } while two decks overlap
   let wind = null; // { until, done }
   let failures = 0;
+  let wanted = null; // seconds of crossfade, while waiting for the spare deck to really play
+  let retryAt = 0;
+  let moved = { time: 0, at: 0 }; // when the active deck last made progress
   let pauseTimer = 0;
   const settings = { volume: 0.8, quieterDb: 0, pulseTarget: null, depth: recipe.pulseDepth, noise: false, noiseBelowDb: recipe.noiseBelowMusicDb };
 
@@ -67,17 +71,19 @@ export function createEngine({ recipe = defaultRecipe, getNext, onTrack, onProgr
     source.connect(analyser);
     out.connect(master);
 
-    const d = { el, out, osc, depth, track: null };
+    const d = { el, out, osc, depth, track: null, asked: 0 };
     el.addEventListener('timeupdate', () => progress(d));
     el.addEventListener('ended', () => ended(d));
     el.addEventListener('error', () => failed(d));
-    el.addEventListener('playing', () => { if (d === deck()) failures = 0; });
+    el.addEventListener('playing', () => (d === deck() ? (failures = 0) : cross(d)));
     // Headphones unplugged, or the system took the audio away.
     el.addEventListener('pause', () => { if (playing && d === deck() && !el.ended && !el.error) onInterrupted?.(); });
     return d;
   }
 
   function build() {
+    // Tells iOS this is a music player, so it is not cut off when the screen locks. Must come before the context.
+    if (navigator.audioSession) navigator.audioSession.type = 'playback';
     ctx = new AudioContext();
     master = ctx.createGain();
     fader = ctx.createGain();
@@ -95,6 +101,8 @@ export function createEngine({ recipe = defaultRecipe, getNext, onTrack, onProgr
     master.connect(fader).connect(limiter).connect(ctx.destination);
     decks = [makeDeck(), makeDeck()];
     ctx.addEventListener('statechange', revive);
+    setInterval(tick, 1000);
+    window.addEventListener('online', () => { retryAt = 0; tick(); });
     applyVolume(0);
     applyNoise();
   }
@@ -134,6 +142,7 @@ export function createEngine({ recipe = defaultRecipe, getNext, onTrack, onProgr
 
   function load(d, track) {
     d.track = track;
+    d.asked = 0;
     d.el.src = track.file;
     applyPulse(d, 0.01);
   }
@@ -146,30 +155,79 @@ export function createEngine({ recipe = defaultRecipe, getNext, onTrack, onProgr
   }
 
   function preload() {
-    if (spare().track || fading) return;
+    if (spare().track || fading || Date.now() < retryAt) return;
     const track = getNext();
     if (track) load(spare(), track);
   }
 
-  /** Bring the spare deck in over the active one. */
+  /** Ask for the next track. The current one plays on until the next is really playing. */
   function advance(seconds) {
     if (fading) finishFade();
     preload();
+    if (playing) {
+      wanted ??= seconds;
+      ask();
+      return;
+    }
     const from = deck();
     const to = spare();
     if (!to.track) return;
+    wanted = null;
     active = 1 - active;
     onTrack?.(to.track);
-    if (!playing) {
-      unload(from);
-      ramp(from.out.gain, 0, 0.01);
-      ramp(to.out.gain, 1, 0.01);
-      return;
-    }
-    to.el.play().catch(() => {});
+    unload(from);
+    ramp(from.out.gain, 0, 0.01);
+    ramp(to.out.gain, 1, 0.01);
+  }
+
+  /** Start the spare deck silently; its 'playing' event does the crossfade. */
+  function ask() {
+    const d = spare();
+    if (!d.track || d.asked) return;
+    d.asked = Date.now();
+    const { track } = d;
+    d.el.play().catch((error) => {
+      if (error.name !== 'NotAllowedError' || d.track !== track) return; // load errors arrive as events
+      d.asked = 0;
+      if (silent()) onInterrupted?.();
+    });
+  }
+
+  function cross(to) {
+    if (!playing || wanted === null || wind || to !== spare() || !to.track) return;
+    const from = deck();
+    const left = silent() ? 0 : from.el.duration - from.el.currentTime;
+    const seconds = Math.max(0.05, Math.min(wanted, Number.isFinite(left) ? left : wanted));
+    wanted = null;
+    failures = 0;
+    active = 1 - active;
+    moved = { time: 0, at: Date.now() };
+    onTrack?.(to.track);
     equalPower(to.out.gain, 1, seconds);
     equalPower(from.out.gain, 0, seconds);
     fading = { until: ctx.currentTime + seconds };
+  }
+
+  const silent = () => !deck().track || deck().el.ended;
+  const patience = () => recipe.loadPatienceSeconds * 1000 * (1 + failures);
+
+  /** Runs without audio, so silence can end by itself. */
+  function tick() {
+    if (!playing || ctx.state !== 'running') return;
+    if (wind) {
+      if (ctx.currentTime >= wind.until) windDone();
+      return;
+    }
+    if (fading && ctx.currentTime >= fading.until) finishFade();
+    const now = Date.now();
+    if (deck().track && deck().el.currentTime !== moved.time) moved = { time: deck().el.currentTime, at: now };
+    const stuck = !silent() && now - moved.at > patience();
+    if ((silent() || stuck) && wanted === null) advance(0.5);
+    if (wanted === null) return;
+    if (spare().asked && now - spare().asked > patience()) failed(spare());
+    preload();
+    ask();
+    if ((silent() || stuck) && now - moved.at > recipe.loadPatienceSeconds * 1000) onFail?.();
   }
 
   function finishFade() {
@@ -190,7 +248,7 @@ export function createEngine({ recipe = defaultRecipe, getNext, onTrack, onProgr
     const left = d.el.duration - d.el.currentTime;
     if (!Number.isFinite(left)) return;
     if (left <= recipe.preloadSeconds) preload();
-    if (left <= recipe.crossfadeSeconds && !fading) advance(Math.max(1, left));
+    if (left <= recipe.crossfadeSeconds && !fading && wanted === null) advance(Math.max(1, left));
   }
 
   function ended(d) {
@@ -203,15 +261,11 @@ export function createEngine({ recipe = defaultRecipe, getNext, onTrack, onProgr
     if (!d.track) return;
     const wasActive = d === deck();
     unload(d);
-    if (++failures >= recipe.maxFailures) {
-      stop();
-      failures = 0;
-      onFail?.();
-    } else if (wasActive) {
-      advance(0.05);
-    } else {
-      preload();
-    }
+    failures++;
+    retryAt = failures < 2 ? 0 : Date.now() + 1000 * Math.min(recipe.retryMaxSeconds, 2 ** (failures - 2));
+    if (wasActive && playing && !wind) advance(0.05);
+    else preload();
+    if (wanted !== null) ask();
   }
 
   function windDone() {
@@ -236,6 +290,8 @@ export function createEngine({ recipe = defaultRecipe, getNext, onTrack, onProgr
     if (!ctx) return;
     clearTimeout(pauseTimer);
     playing = true;
+    moved = { time: deck().el.currentTime, at: Date.now() };
+    spare().asked = 0; // a request from before the pause has to be made again
     ctx.resume().catch(() => {});
     if (!deck().track) {
       unload(spare());
@@ -256,6 +312,7 @@ export function createEngine({ recipe = defaultRecipe, getNext, onTrack, onProgr
   function stop() {
     if (!ctx) return;
     wind = null;
+    wanted = null;
     playing = false;
     fading = null;
     clearTimeout(pauseTimer);
@@ -273,6 +330,8 @@ export function createEngine({ recipe = defaultRecipe, getNext, onTrack, onProgr
       clearTimeout(pauseTimer);
       wind = null;
       fading = null;
+      wanted = null;
+      retryAt = 0;
       failures = 0;
       decks.forEach((d) => { ramp(d.out.gain, 0, 0.01); unload(d); });
       resume(1.5);
@@ -296,11 +355,14 @@ export function createEngine({ recipe = defaultRecipe, getNext, onTrack, onProgr
       const left = deck().el.duration - deck().el.currentTime;
       const nearEnd = left <= recipe.windDownSeconds;
       const seconds = nearEnd ? left : recipe.windDownSeconds;
+      wanted = null;
       wind = { until: ctx.currentTime + seconds, done };
       const tail = nearEnd ? Math.min(seconds, recipe.crossfadeSeconds) : seconds;
       const now = ctx.currentTime;
+      const from = fader.gain.value; // below 1 if an earlier wind-down was interrupted
       fader.gain.cancelScheduledValues(0);
-      fader.gain.setValueAtTime(1, now + seconds - tail);
+      fader.gain.setValueAtTime(from, now);
+      if (seconds > tail) fader.gain.linearRampToValueAtTime(1, now + seconds - tail);
       fader.gain.linearRampToValueAtTime(0, now + seconds);
     },
     /** Drop the preloaded track, e.g. after the mode or the block list changes. True if one was dropped. */

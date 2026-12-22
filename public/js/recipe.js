@@ -8,10 +8,12 @@ const table = {
   pauseFadeSeconds: [0.3, 'design', 'No click and no jolt on pause.'],
   breakResumeFadeSeconds: [8, 'design', 'Music returns gently after a break.'],
   windDownSeconds: [60, 'design', 'Lets a phrase finish before a break or the end.'],
-  maxFailures: [4, 'design', 'Skip broken files, then admit there is a problem.'],
+  loadPatienceSeconds: [6, 'design', 'How long a track may take to start before another is tried. Grows with each failure.'],
+  retryMaxSeconds: [30, 'design', 'While offline, try again at least this often.'],
   sleepGapSeconds: [90, 'design', 'A longer silence means sleep or a stall, not focus.'],
 
   quietAfterSeconds: [600, 'design', 'Open with a clear pulse, admit sparse tracks once settled.'],
+  favouriteWeight: [4, 'moderate', 'Music you like is linked to less mind-wandering. How much sooner it plays is our choice.'],
   bpmStepScale: [8, 'design', 'Small tempo steps are less noticeable.'],
 
   breakEveryMinutes: [60, 'moderate', 'Short breaks reduce fatigue; the exact interval is not established.'],

@@ -19,6 +19,10 @@ export function assign(trial, rng, rules = recipe) {
   return { ...trial, pending, bag };
 }
 
+/** The pulses were changed mid-session, so the hidden condition could be compared. Draw a new one, keeping the balance. */
+export const unblind = (trial, rng) =>
+  trial.pending ? { ...trial, pending: null, bag: shuffle([...trial.bag, trial.pending, ...CONDITIONS], rng) } : trial;
+
 export const canRate = (focusMs, rules = recipe) => focusMs >= rules.trialMinMinutes * 60_000;
 
 export function rate(trial, { focus, drifted, guess, focusMs, date, mode, depth }, rules = recipe) {

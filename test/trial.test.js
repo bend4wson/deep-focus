@@ -51,3 +51,15 @@ test('rejects ratings out of range', () => {
     assert.equal(t.rate(pending, { ...rating, ...bad }), pending);
   }
 });
+
+test('switching the pulses mid-session redraws the condition and keeps the balance', () => {
+  let trial = t.assign(run(t.newTrial(), 1), Math.random);
+  const spoiled = trial.pending;
+  trial = t.unblind(trial, Math.random);
+  assert.equal(trial.pending, null);
+  assert.equal(trial.bag.length, 5);
+  trial = run(trial, 5);
+  assert.deepEqual(trial.results.map((r) => r.condition).sort(), ['16', '16', '8', '8', 'off', 'off']);
+  const next = new Set(Array.from({ length: 200 }, () => t.assign(t.unblind({ ...t.newTrial(), pending: spoiled }, Math.random), Math.random).pending));
+  assert.equal(next.size, 3);
+});
