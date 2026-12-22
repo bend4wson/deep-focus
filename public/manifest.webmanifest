@@ -1,0 +1,12 @@
+{
+  "name": "Deep focus",
+  "short_name": "Deep focus",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0e2722",
+  "theme_color": "#0e2722",
+  "icons": [
+    { "src": "icons/180.png", "sizes": "180x180", "type": "image/png" },
+    { "src": "icons/512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}
