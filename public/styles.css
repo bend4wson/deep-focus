@@ -39,7 +39,15 @@ header {
 }
 header { gap: 8px; }
 header h1 { margin-right: auto; }
-h1 { font-size: 1.25rem; font-weight: 600; letter-spacing: -0.01em; }
+h1 { font-size: 1.25rem; font-weight: 600; letter-spacing: -0.01em; white-space: nowrap; }
+#about { border: 0; background: none; padding: 0; font: inherit; letter-spacing: inherit; color: inherit; }
+
+#welcome { display: none; margin-top: auto; padding: 24px var(--pad) 48px; max-width: 1000px; gap: 24px; border: 0; }
+#welcome h2 { font-size: clamp(2.75rem, 6.2vw, 6rem); font-weight: 300; line-height: 0.95; letter-spacing: -0.03em; max-width: 9em; text-wrap: balance; }
+#welcome .lead { font-size: 1.25rem; max-width: 30em; text-wrap: pretty; }
+#welcome ul { padding-left: 1.2em; display: flex; flex-direction: column; gap: 6px; }
+.welcoming #welcome { display: flex; }
+.welcoming > :is(main, aside, .keys), .welcoming header button:not(#about) { display: none; }
 h2 { font-size: 1.5rem; font-weight: 600; }
 h3 { font-size: 1.125rem; font-weight: 600; }
 
@@ -190,7 +198,15 @@ aside {
 aside h2 { font-size: 1.125rem; }
 aside button, aside input[type='text'] { min-height: 44px; }
 .members span, .sessions span { color: var(--quiet); }
-#activity:not([hidden]), #feed:not([hidden]) { border: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+section[hidden] { display: none; }
+#account .row { justify-content: space-between; }
+#name-view strong { display: block; font-size: 1.5rem; font-weight: 600; overflow-wrap: anywhere; }
+.totals { display: flex; flex-wrap: wrap; gap: 12px 32px; }
+.totals div { display: flex; flex-direction: column-reverse; }
+.totals dt { margin: 0; font-weight: 400; color: var(--quiet); }
+.totals dd { font-size: 1.5rem; font-weight: 600; color: var(--ink); }
+#see-activity { align-self: flex-start; padding: 0; }
+#friend-list li { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .sessions { list-style: none; display: flex; flex-direction: column; gap: 12px; }
 .sessions li { display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
 .row-actions { display: flex; gap: 16px; }
@@ -300,12 +316,21 @@ body.still .fades { opacity: 0; pointer-events: none; }
   .actions button { flex: 1 1 auto; }
   .actions button.primary { width: 100%; }
   .keys { display: none; }
-  #open-favourites { width: 48px; padding: 0; }
-  #open-favourites span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  #welcome { gap: 16px; padding: 72px var(--pad) 32px; }
+  #welcome .lead { font-size: 1.125rem; }
+  #open-favourites, #open-account { width: 48px; padding: 0; }
+  #open-favourites span, #open-account span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .actions button { padding: 0 12px; }
   /* Only the top of the panel shows on the first screen, so the timer keeps clear of the sun. */
   main { min-height: calc(100dvh - 132px); justify-content: flex-end; }
   main { padding-bottom: max(32px, env(safe-area-inset-bottom)); }
+}
+
+@media (max-width: 374px) {
+  header { gap: 4px; }
+  h1 { font-size: 1.125rem; }
+  header button.round, #open-favourites, #open-account { width: 40px; }
+  header button { flex: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -41,9 +41,10 @@ export function createScene(canvas, { level, depth, pace = () => 1 }) {
 
   function draw() {
     const narrow = width < 700;
-    const cx = width * (narrow ? 0.82 : 0.69);
-    const cy = height * (narrow ? 0.24 : 0.36);
-    const radius = Math.min(width * (narrow ? 0.25 : 0.135), height * (narrow ? 0.12 : 0.23));
+    const corner = narrow && document.body.classList.contains('welcoming'); // clear of the words
+    const cx = width * (corner ? 0.86 : narrow ? 0.82 : 0.69);
+    const cy = corner ? 64 : height * (narrow ? 0.24 : 0.36);
+    const radius = corner ? 48 : Math.min(width * (narrow ? 0.25 : 0.135), height * (narrow ? 0.12 : 0.23));
     const spacing = lerp(24, 46, settled);
     const reach = Math.hypot(Math.max(cx, width - cx), Math.max(cy, height - cy) / SQUASH);
     g.clearRect(0, 0, width, height);
@@ -73,7 +74,7 @@ export function createScene(canvas, { level, depth, pace = () => 1 }) {
       const low = narrow ? (cy + ring * SQUASH) / height : 0;
       const clear = Math.min(1, Math.max(0.2, 1 - (low - 0.38) / 0.07));
       g.globalAlpha = born * 0.85 * far ** 1.3 * clear;
-      trace(cx, cy, ring, middle - spread, middle + spread);
+      if (!corner) trace(cx, cy, ring, middle - spread, middle + spread);
     }
     g.globalAlpha = 1;
   }

@@ -3,6 +3,8 @@ import { fromServer, keyOf, merge, toServer } from './activity.js';
 import { newRoom, roomFrom } from './friends.js';
 
 const WEEK = 7 * 86_400_000;
+/** Upper and lower case look alike to people, so they count as the same name. */
+export const validUsername = (name) => typeof name === 'string' && /^[A-Za-z0-9_-]{3,20}$/.test(name);
 const isObject = (value) => typeof value === 'object' && value !== null;
 export const codeFrom = (hash) => (hash.startsWith('#f=') ? roomFrom(hash.replace('#f=', '#g=')) : null);
 
@@ -16,7 +18,7 @@ export function createAccount(identity) {
      * Brings both sides level and returns the merged history. running is the session still going on, which waits.
      * The history is private; public sessions are also written to the feed, which only friends can read.
      */
-    async sync(log, name, running) {
+    async sync(log, running) {
       const { uid } = await auth();
       const remote = await call('GET', `activity/${uid}`);
       const theirs = fromServer(remote);
@@ -30,9 +32,35 @@ export function createAccount(identity) {
         const { public: shared, ...rest } = toServer(entry);
         changes[`feed/${uid}/sessions/${keyOf(entry)}`] = shared ? rest : null;
       }
-      if (name) changes[`feed/${uid}/name`] = name;
       if (Object.keys(changes).length) await call('PATCH', '', changes);
       return merged;
+    },
+
+    /** The username this person holds, or null. */
+    async username() {
+      const { uid } = await auth();
+      const name = await call('GET', `feed/${uid}/name`);
+      if (!validUsername(name)) return null;
+      return call('GET', `names/${name.toLowerCase()}`).then(() => name, (error) => {
+        if (error.status === 401) return null; // from before names were unique
+        throw error;
+      });
+    },
+
+    /** False when somebody else has it. The old name becomes free. */
+    async rename(name, invite) {
+      const { uid } = await auth();
+      const old = await call('GET', `feed/${uid}/name`);
+      const changes = { [`names/${name.toLowerCase()}`]: uid, [`feed/${uid}/name`]: name };
+      if (validUsername(old) && old.toLowerCase() !== name.toLowerCase() && (await this.username())) changes[`names/${old.toLowerCase()}`] = null;
+      if (invite && invite.until > Date.now()) changes[`invites/${invite.code}/name`] = name;
+      try {
+        await call('PATCH', '', changes);
+        return true;
+      } catch (error) {
+        if (error.status === 401) return false;
+        throw error;
+      }
     },
 
     /** [{ uid, name, entries }], newest entries first. */
@@ -76,9 +104,10 @@ export function createAccount(identity) {
 
     async erase(invite) {
       const { uid } = await auth();
-      const ids = await friendIds();
+      const [ids, name] = await Promise.all([friendIds(), this.username()]);
       await call('PATCH', '', {
         [`activity/${uid}`]: null, [`feed/${uid}`]: null, [`friends/${uid}`]: null,
+        ...(name ? { [`names/${name.toLowerCase()}`]: null } : {}),
         ...(invite ? { [`invites/${invite.code}`]: null } : {}),
         ...Object.fromEntries(ids.map((id) => [`friends/${id}/${uid}`, null])),
       });

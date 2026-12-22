@@ -7,6 +7,7 @@
   <meta name="color-scheme" content="dark">
   <meta name="robots" content="noindex">
   <title>Deep focus</title>
+  <meta name="description" content="Reach your goals through deep work: tasks, a timer, instrumental music and break reminders, alone or with friends.">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/180.png">
   <link rel="manifest" href="manifest.webmanifest">
@@ -19,7 +20,7 @@
   <canvas id="land" aria-hidden="true" hidden></canvas>
 
   <header class="fades">
-    <h1>Deep focus</h1>
+    <h1><button type="button" id="about" title="What is this?">Deep focus</button></h1>
     <button type="button" id="world" class="round" aria-label="Moving landscape" title="Moving landscape" aria-pressed="false">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 14h18M7 14a5 5 0 0 1 10 0M12 5V3M5 7.500L3.500 6M19 7.500L20.500 6M7 18h10M10 21.500h4"/></svg>
     </button>
@@ -27,10 +28,29 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19.5C6.5 15.6 4 12.8 4 9.6A4.1 4.1 0 0 1 8.1 5.5c1.6 0 3 .8 3.9 2.2.9-1.4 2.3-2.2 3.9-2.2A4.1 4.1 0 0 1 20 9.6c0 3.2-2.5 6-8 9.9z"/></svg>
       <span>Favourites</span>
     </button>
+    <button type="button" id="open-account" aria-haspopup="dialog">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.5" r="4"/><path d="M4.5 20c.8-3.800 3.700-6 7.500-6s6.700 2.200 7.500 6"/></svg>
+      <span>My account</span>
+    </button>
     <button type="button" id="open-settings" class="round" aria-label="Settings" aria-haspopup="dialog">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h9M19 8h1M4 16h1M11 16h9"/><circle cx="16" cy="8" r="3"/><circle cx="8" cy="16" r="3"/></svg>
     </button>
   </header>
+
+  <section id="welcome" aria-labelledby="welcome-title">
+    <h2 id="welcome-title">Reach your goals through deep work</h2>
+    <p class="lead">Decide what you want to finish and how long to focus. Instrumental music keeps you company until you are done, with reminders to take a break.</p>
+    <ul>
+      <li>Break your work into small tasks and look back at what you got done</li>
+      <li>Choose music for focusing, for energy or for reading</li>
+      <li>Work alone, or with friends who hear the same track at the same moment</li>
+    </ul>
+    <div class="actions">
+      <button type="button" id="enter" class="primary">Set up a session</button>
+      <button type="button" id="returning" class="bare">I have an account</button>
+    </div>
+    <p class="hint">Free, with no adverts. You don't need an account.</p>
+  </section>
 
   <main>
     <p id="state" class="state" role="status"></p>
@@ -61,7 +81,7 @@
     </div>
 
     <div id="join" class="join" hidden>
-      <label class="row">Your name <input type="text" id="name" maxlength="24" autocomplete="nickname"></label>
+      <label class="row" id="name-row">Your name <input type="text" id="name" maxlength="24" autocomplete="nickname"></label>
       <label class="row" id="invite-row">Invite link, if you have one <input type="text" id="invite" autocomplete="off" spellcheck="false"></label>
       <p class="hint">Anyone with the group's link can see your name, tasks and whether you are focusing. They are stored with Google Firebase in Belgium until you leave the group.</p>
     </div>
@@ -159,7 +179,7 @@
     <p class="note"><span id="note" role="status"></span> <button type="button" id="retry" hidden>Try again</button></p>
   </main>
 
-  <aside aria-label="Tasks, friends and activity">
+  <aside aria-label="Tasks and group">
     <div id="asking" hidden>
       <p id="asking-text"></p>
       <div class="actions">
@@ -186,9 +206,50 @@
       </div>
     </div>
 
-    <section id="activity" aria-labelledby="activity-title" hidden>
-      <h2 id="activity-title">Your activity</h2>
-      <p id="activity-total" class="hint"></p>
+    <button type="button" id="see-activity" class="bare small"></button>
+  </aside>
+
+  <p class="keys fades">Space plays or pauses. N is next. <span id="own-keys">F is favourite. M turns the music off or on.</span></p>
+
+  <dialog id="account" aria-labelledby="account-title">
+    <div class="sheet-head">
+      <h2 id="account-title">My account</h2>
+      <button type="button" class="round close" aria-label="Close my account">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+
+    <section id="signed-out">
+      <p>Sign in to keep your progress on all your devices and share it with friends.</p>
+      <p class="hint">New sessions will be public, which means that friends you add can see them, with your note. You can switch that off, or make any session private. Sessions from before you sign in stay private.</p>
+      <div class="actions"><button type="button" id="sign-in" class="solid">Sign in with Google</button></div>
+    </section>
+
+    <section id="profile" hidden>
+      <div id="name-view" class="row">
+        <p><span class="hint">Username</span> <strong id="username"></strong></p>
+        <button type="button" id="edit-name">Edit</button>
+      </div>
+      <form id="name-form" class="stack">
+        <label for="new-name">Username</label>
+        <input type="text" id="new-name" maxlength="20" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="name-rule">
+        <p class="hint" id="name-rule">3 to 20 letters, numbers, hyphens or underscores. It is yours alone, and it is the name friends see.</p>
+        <div class="actions">
+          <button type="submit" id="save-name" class="solid">Save</button>
+          <button type="button" id="cancel-name" class="bare">Cancel</button>
+        </div>
+      </form>
+      <p class="hint" id="name-hint" role="status"></p>
+    </section>
+
+    <section id="activity" aria-labelledby="activity-title">
+      <h3 id="activity-title">Progress</h3>
+      <dl class="totals">
+        <div><dt>Today</dt><dd id="total-today"></dd></div>
+        <div><dt>Last 7 days</dt><dd id="total-week"></dd></div>
+        <div><dt>All time</dt><dd id="total-all"></dd></div>
+      </dl>
+      <p id="no-sessions" class="hint">Every session of a minute or more is listed here when it ends.</p>
       <ul id="sessions" class="sessions" aria-labelledby="activity-title"></ul>
       <details id="earlier-box" hidden>
         <summary>Earlier sessions</summary>
@@ -196,42 +257,37 @@
       </details>
     </section>
 
-    <section id="feed" aria-labelledby="feed-title" hidden>
-      <h2 id="feed-title">Friends' activity</h2>
-      <ul id="feed-list" class="sessions" aria-labelledby="feed-title"></ul>
+    <section id="friends-section" hidden>
+      <h3>Friends</h3>
+      <p id="no-friends" class="hint">No friends yet. Copy your friend link and send it to someone. Once they accept, you see each other's public sessions here.</p>
+      <ul id="friend-list" class="list"></ul>
+      <div class="actions"><button type="button" id="friend-link">Copy friend link</button></div>
+      <p class="hint" id="friend-hint" role="status"></p>
+      <div id="feed" class="stack">
+        <h4 id="feed-title">What they have been doing</h4>
+        <ul id="feed-list" class="sessions" aria-labelledby="feed-title"></ul>
+      </div>
     </section>
-  </aside>
 
-  <p class="keys fades">Space plays or pauses. N is next. <span id="own-keys">F is favourite. M turns the music off or on.</span></p>
+    <section id="account-section" hidden>
+      <h3>Sharing and sign-in</h3>
+      <label class="check"><input type="checkbox" id="share-new"> Make new sessions public</label>
+      <p class="hint">Only your friends can see public sessions. You can change any single session above.</p>
+      <div class="actions">
+        <button type="button" id="sign-out">Sign out</button>
+        <button type="button" id="delete-account" class="bare">Delete account</button>
+      </div>
+      <p class="hint" id="account-hint" role="status"></p>
+    </section>
+  </dialog>
 
   <dialog id="settings" aria-labelledby="settings-title">
     <div class="sheet-head">
       <h2 id="settings-title">Settings</h2>
-      <button type="button" id="close-settings" class="round" aria-label="Close settings">
+      <button type="button" id="close-settings" class="round close" aria-label="Close settings">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
       </button>
     </div>
-
-    <section id="account-section">
-      <h3>Account</h3>
-      <div id="signed-out" class="stack">
-        <p>Sign in to keep your activity on all your devices and share it with friends.</p>
-        <p class="hint">New sessions will be public, which means that friends you add can see them, with your note. You can switch that off, or make any session private. Sessions from before you sign in stay private.</p>
-        <div class="actions"><button type="button" id="sign-in" class="solid">Sign in with Google</button></div>
-      </div>
-      <div id="signed-in" class="stack" hidden>
-        <label class="row">Your name <input type="text" id="account-name" maxlength="24" autocomplete="nickname"></label>
-        <label class="check"><input type="checkbox" id="share-new"> Make new sessions public</label>
-        <p class="hint">Public sessions can be seen by the friends below, and nobody else. Change any one of them in your activity.</p>
-        <ul id="friend-list" class="list"></ul>
-        <div class="actions">
-          <button type="button" id="friend-link">Copy friend link</button>
-          <button type="button" id="sign-out">Sign out</button>
-          <button type="button" id="delete-account" class="bare">Delete account</button>
-        </div>
-      </div>
-      <p class="hint" id="account-hint" role="status"></p>
-    </section>
 
     <section id="spotify-section" hidden>
       <h3>Spotify</h3>

@@ -45,6 +45,23 @@ await Promise.all([google(bo, 'bo'), google(eve, 'eve')]);
 await check(await ana.identity.finish({ state: 'forged', token: 'x' }, HOME).then(() => false, () => true), 'refuses a sign-in nobody asked for');
 const [A, B] = [ana.identity.uid(), bo.identity.uid()];
 
+await refuses('an invite before choosing a name', ana.account.invite('Ana', null));
+check((await Promise.all([ana, eve].map((d) => d.account.rename('Ana', null)))).filter(Boolean).length === 1, 'two people asking for one name at once: one gets it');
+if ((await ana.account.username()) !== 'Ana') { await eve.account.rename('Eve', null); await ana.account.rename('Ana', null); }
+check(await eve.account.rename('Eve', null) && await bo.account.rename('Bo_', null), 'others take other names');
+check((await phone.account.username()) === 'Ana', 'the name belongs to the account, on every device');
+check(!(await eve.account.rename('aNa', null)), 'refuses a taken name in other letters');
+await refuses('a name without claiming it', eve.call('PUT', `feed/${eve.identity.uid()}/name`, 'Ana'));
+await refuses('holding a second name', eve.call('PUT', 'names/spare', eve.identity.uid()));
+await refuses('keeping the old name in reserve', eve.call('PATCH', '', { 'names/eve2': eve.identity.uid(), [`feed/${eve.identity.uid()}/name`]: 'Eve2' }));
+await refuses('dropping the name but keeping it reserved', eve.call('DELETE', `feed/${eve.identity.uid()}`));
+await refuses('giving a name up while still showing it', eve.call('DELETE', 'names/eve'));
+await refuses("freeing someone else's name", eve.call('DELETE', 'names/ana'));
+await refuses('looking up who has a name', eve.call('GET', 'names/ana'));
+await refuses('an anonymous name', anon.call('PATCH', '', { 'names/anon': anon.identity.uid(), [`feed/${anon.identity.uid()}/name`]: 'anon' }));
+for (const name of ['ab', 'x'.repeat(21), 'a b', 'ána']) await refuses(`the name ${name}`, eve.call('PATCH', '', { [`names/${encodeURIComponent(name)}`]: eve.identity.uid(), [`feed/${eve.identity.uid()}/name`]: name }));
+check(await eve.account.rename('Eve2', null) && await eve.account.rename('EVE2', null) && await eve.account.rename('Eve', null), 'a name can change, also only its letters, and back');
+
 const now = Date.now();
 const at = [now - 3e7, now - 2e7, now - 1e7];
 let log = credit([], { at: at[0], mode: 'focus', focusMs: 3e6, public: true }, now);
@@ -52,10 +69,10 @@ log = credit(log, { at: at[1], mode: 'energy', focusMs: 3e6, public: false }, no
 log = credit(log, { at: at[2], mode: 'focus', focusMs: 3e6, public: true }, now);
 log = edit(log, at[0], { note: 'Finished the intro' }, now + 1);
 log = edit(log, at[1], { note: 'A secret' }, now + 1);
-await ana.account.sync(log, 'Ana', at[2]);
-let there = await phone.account.sync([], '', null);
+await ana.account.sync(log, at[2]);
+let there = await phone.account.sync([], null);
 check(there.length === 2 && there[0].note === 'Finished the intro', 'history reaches the other device, except the session still running', there);
-await ana.account.sync(log, 'Ana', null);
+await ana.account.sync(log, null);
 
 for (const [name, d] of [['a stranger', eve], ['an anonymous visitor', anon]]) {
   await refuses(`${name} the private history`, d.call('GET', `activity/${A}`));
@@ -77,20 +94,20 @@ await refuses('an anonymous friend', anon.account.accept(invite.code, A));
 const from = await bo.account.whoInvites(invite.code);
 check(from?.uid === A && from.name === 'Ana', 'an invite says who sent it', from);
 await bo.account.accept(invite.code, A);
-await bo.account.sync([], 'Bo', null);
+await bo.account.sync([], null);
 
 const [seen] = await bo.account.friends();
 check(seen.name === 'Ana' && seen.entries.length === 2 && !JSON.stringify(seen).includes('secret'), 'a friend sees public sessions and no private one', seen);
-check((await ana.account.friends())[0]?.name === 'Bo', 'it works both ways');
+check((await ana.account.friends())[0]?.name === 'Bo_', 'it works both ways');
 await refuses('a friend the private history', bo.call('GET', `activity/${A}`));
 await refuses('a friend writing to your feed', bo.call('DELETE', `feed/${A}/sessions/s${at[0]}`));
 
 log = edit(log, at[0], { public: false }, now + 2);
 log = edit(log, at[1], { public: true }, now + 2);
-await ana.account.sync(log, 'Ana', null);
+await ana.account.sync(log, null);
 const [after] = await bo.account.friends();
 check(!after.entries.some((e) => e.at === at[0]) && after.entries.some((e) => e.at === at[1]), 'making a session private hides it, public shows it', after);
-await phone.account.sync(there, 'Ana', null);
+await phone.account.sync(there, null);
 check((await bo.account.friends())[0].entries.every((e) => e.at !== at[0]), 'an older copy on another device does not undo that');
 
 for (const [name, extra] of Object.entries({ 'a long note': { note: 'x'.repeat(141) }, 'an extra field': { place: 'x' }, 'an unknown mode': { mode: 'x' }, 'a negative time': { focusMs: -1 } })) {
@@ -108,7 +125,8 @@ await refuses('someone you removed yourself from', bo.call('GET', `feed/${A}`));
 
 await bo.account.accept(again.code, A);
 await ana.account.erase(again);
-await allows('a new empty start', ana.account.sync([], '', null));
+await allows('a new empty start', ana.account.sync([], null));
+check(await eve.account.rename('Ana', null), 'an erased name is free again');
 check((await bo.account.friends()).length === 0 && (await ana.call('GET', `activity/${A}`)) === null && (await bo.account.whoInvites(again.code)) === null, 'erasing leaves nothing behind');
 await ana.identity.remove();
 check(!ana.identity.signedIn(), 'the sign-in is deleted');

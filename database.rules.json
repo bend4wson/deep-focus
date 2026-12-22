@@ -61,13 +61,20 @@
         }
       }
     },
+    "names": {
+      "$name": {
+        ".read": "auth != null && data.val() === auth.uid",
+        ".write": "auth != null && auth.token.firebase.sign_in_provider !== 'anonymous' && (!data.exists() || data.val() === auth.uid) && (newData.exists() || !newData.parent().parent().child('feed').child(auth.uid).child('name').exists() || newData.parent().parent().child('feed').child(auth.uid).child('name').val().toLowerCase() !== $name)",
+        ".validate": "$name.matches(/^[a-z0-9_-]{3,20}$/) && newData.val() === auth.uid && newData.parent().parent().child('feed').child(auth.uid).child('name').val().toLowerCase() === $name && newData.getPriority() == null"
+      }
+    },
     "feed": {
       "$uid": {
         ".read": "auth != null && (auth.uid === $uid || root.child('friends').child($uid).child(auth.uid).exists())",
-        ".write": "auth != null && auth.uid === $uid && !newData.exists()",
+        ".write": "auth != null && auth.uid === $uid && !newData.exists() && (!data.child('name').exists() || !data.child('name').val().matches(/^[A-Za-z0-9_-]{3,20}$/) || newData.parent().parent().child('names').child(data.child('name').val().toLowerCase()).val() !== auth.uid)",
         "name": {
-          ".write": "auth != null && auth.uid === $uid && auth.token.firebase.sign_in_provider !== 'anonymous'",
-          ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 24 && newData.getPriority() == null"
+          ".write": "auth != null && auth.uid === $uid && auth.token.firebase.sign_in_provider !== 'anonymous' && (!data.exists() || !data.val().matches(/^[A-Za-z0-9_-]{3,20}$/) || newData.parent().parent().parent().child('names').child(data.val().toLowerCase()).val() !== auth.uid || (newData.exists() && newData.val().toLowerCase() === data.val().toLowerCase()))",
+          ".validate": "newData.isString() && newData.val().matches(/^[A-Za-z0-9_-]{3,20}$/) && newData.parent().parent().parent().child('names').child(newData.val().toLowerCase()).val() === auth.uid && newData.getPriority() == null"
         },
         "sessions": {
           "$id": {
@@ -101,7 +108,7 @@
         ".write": "auth != null && $code.matches(/^[A-Za-z0-9_-]{22}$/) && auth.token.firebase.sign_in_provider !== 'anonymous' && (!data.exists() || data.child('by').val() === auth.uid)",
         ".validate": "newData.hasChildren(['by', 'name', 'expires']) && newData.getPriority() == null",
         "by": { ".validate": "newData.val() === auth.uid && newData.getPriority() == null" },
-        "name": { ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 24 && newData.getPriority() == null" },
+        "name": { ".validate": "newData.isString() && newData.val() === newData.parent().parent().parent().child('feed').child(auth.uid).child('name').val() && newData.getPriority() == null" },
         "expires": { ".validate": "newData.isNumber() && newData.val() > now && newData.val() <= now + 691200000 && newData.getPriority() == null" },
         "$other": { ".validate": false }
       }

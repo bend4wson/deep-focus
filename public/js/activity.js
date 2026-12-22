@@ -60,5 +60,6 @@ export function summary(log, now) {
     entries: log.filter((e) => e.focusMs >= SHOWN_FROM_MS).reverse(),
     today: since(dayStart(now)),
     week: since(dayStart(now, 6)),
+    total: since(0),
   };
 }

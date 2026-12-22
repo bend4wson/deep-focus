@@ -12,7 +12,7 @@ import { credit, edit, merge, summary, tidyNote } from './activity.js';
 import { indexAt, phaseAt, playlist } from './group.js';
 import { createFriends, newRoom, roomFrom } from './friends.js';
 import { createIdentity, returnedFrom } from './identity.js';
-import { codeFrom, createAccount } from './account.js';
+import { codeFrom, createAccount, validUsername } from './account.js';
 import { friendsConfig, spotifyClient } from './config.js';
 import { createSpotifyLink, createSpotifyPlayer, playlists, spotifyReturn } from './spotify.js';
 import { KEY, createStore } from './store.js';
@@ -338,7 +338,7 @@ async function sync() {
   clearTimeout(syncSoon.timer);
   if (syncing) await syncing.catch(() => {});
   try {
-    syncing = account.sync(data.activity, data.name, running() ? startedAt : null);
+    syncing = account.sync(data.activity, running() ? startedAt : null);
     const merged = await syncing;
     data = { ...data, activity: merge(data.activity, merged) }; // something may have changed meanwhile
     save();
@@ -353,18 +353,77 @@ async function sync() {
 }
 
 async function loadPeople() {
-  if (!identity.signedIn() || document.hidden || running()) return;
+  if (!identity.signedIn() || document.hidden || (running() && !$('account').open)) return;
   try {
+    const username = await account.username();
+    if (username !== data.username) {
+      naming = false;
+      useName(username);
+    }
     people = await account.friends();
     drawAccount();
   } catch { /* the old feed stays */ }
 }
 
+/** Friends in a group see the username too, once there is one. */
+function useName(username) {
+  update({ username, ...(username ? { name: username } : {}) });
+  $('name').value = data.name;
+  publish();
+}
+
+let naming = false; // the username is being edited
+
+function drawName() {
+  const form = naming || !data.username;
+  $('name-view').hidden = form;
+  $('name-form').hidden = !form;
+  $('username').textContent = data.username ?? '';
+  $('cancel-name').hidden = !data.username;
+  $('name-row').hidden = Boolean(data.username);
+}
+
+function editName() {
+  naming = true;
+  $('new-name').value = data.username ?? data.name.trim().replace(/\s+/g, '-').replace(/[^\w-]/g, '');
+  $('name-hint').textContent = '';
+  drawName();
+  $('new-name').focus();
+}
+
+async function saveName() {
+  const name = $('new-name').value.trim();
+  const tell = (text) => { $('name-hint').textContent = text; };
+  if (!validUsername(name)) return tell('Use 3 to 20 letters, numbers, hyphens or underscores, without spaces.');
+  if (name !== data.username) {
+    $('save-name').disabled = true;
+    try {
+      if (!(await account.rename(name, data.invite))) return tell(`${name} is taken. Try another.`);
+      useName(name);
+    } catch { return tell('Could not save it. Check your connection and try again.'); } finally { $('save-name').disabled = false; }
+  }
+  naming = false;
+  tell(`Saved. Friends see you as ${name}.`);
+  drawName();
+  $('edit-name').focus();
+}
+
+function openAccount() {
+  drawActivity();
+  drawAccount();
+  for (const id of ['name-hint', 'friend-hint', 'account-hint']) $(id).textContent = '';
+  $('account').showModal();
+  $('account').scrollTop = 0;
+  if (identity.signedIn() && !data.username) editName();
+  loadPeople();
+  wake();
+}
+
 function drawAccount() {
   const signedIn = identity.signedIn();
   $('signed-out').hidden = signedIn;
-  $('signed-in').hidden = !signedIn;
-  $('account-name').value = data.name;
+  for (const id of ['profile', 'friends-section', 'account-section']) $(id).hidden = !signedIn;
+  drawName();
   $('share-new').checked = data.shareNew;
   renderFriendList(people, async (person) => {
     if (!confirm(`Remove ${person.name}? You will no longer see each other's sessions.`)) return;
@@ -404,7 +463,8 @@ async function finishSignIn(answer) {
 function signedOut() {
   people = [];
   connection = null;
-  update({ activity: [], invite: null, room: null, company: 'solo' });
+  naming = false;
+  update({ username: null, activity: [], invite: null, room: null, company: 'solo' });
   drawActivity();
   drawAccount();
   drawFriends();
@@ -545,8 +605,6 @@ function view() {
 
 function draw() {
   render(view());
-  $('activity').hidden = running() || !$('sessions').childElementCount;
-  $('feed').hidden = running() || !$('feed-list').childElementCount;
   drawNote();
   scene.refresh();
   land?.refresh();
@@ -841,12 +899,22 @@ function wake() {
   document.body.classList.remove('still');
   clearTimeout(wake.timer);
   wake.timer = setTimeout(() => {
-    const busy = $('settings').open || document.activeElement?.matches('button, input, select, summary, a');
+    const busy = document.querySelector('dialog[open]') || document.activeElement?.matches('button, input, select, summary, a');
     if (session.status === 'playing' && !busy) document.body.classList.add('still');
   }, STILL_AFTER_MS);
 }
 
+function welcome(on) {
+  document.body.classList.toggle('welcoming', on);
+  scene.refresh();
+  scrollTo(0, 0);
+}
+
 function bind() {
+  const enter = () => { welcome(false); save(); }; // saving is what makes the next visit a return
+  $('about').addEventListener('click', () => welcome(!document.body.classList.contains('welcoming')));
+  $('enter').addEventListener('click', enter);
+  $('returning').addEventListener('click', () => { enter(); openAccount(); });
   $('start').addEventListener('click', start);
   $('toggle').addEventListener('click', toggle);
   $('next').addEventListener('click', next);
@@ -920,9 +988,10 @@ function bind() {
   });
   $('accept').addEventListener('click', async () => {
     if (!identity.signedIn()) return signIn();
-    if (!data.name) {
-      say('Add your name in settings first, so your friends know who you are.');
-      return openSettings($('account-section'));
+    if (!data.username) {
+      openAccount();
+      $('name-hint').textContent = 'Choose a username first, so your friend knows it is you. Then press Accept again.';
+      return;
     }
     try {
       await account.accept(asking.code, asking.uid);
@@ -935,29 +1004,27 @@ function bind() {
     drawAccount();
   });
   $('decline').addEventListener('click', () => { keep.set('asking', null); asking = null; drawAccount(); });
-  $('account-name').addEventListener('change', (event) => {
-    const name = event.target.value.trim().slice(0, 24);
-    if (!name) { event.target.value = data.name; return; }
-    update({ name });
-    $('name').value = name;
-    publish();
-    syncSoon();
-  });
+  $('open-account').addEventListener('click', openAccount);
+  $('see-activity').addEventListener('click', openAccount);
+  $('edit-name').addEventListener('click', editName);
+  $('cancel-name').addEventListener('click', () => { naming = false; $('name-hint').textContent = ''; drawName(); $('edit-name').focus(); });
+  $('name-form').addEventListener('submit', (event) => { event.preventDefault(); saveName(); });
   $('share-new').addEventListener('change', (event) => update({ shareNew: event.target.checked }));
   $('friend-link').addEventListener('click', async () => {
-    if (!data.name) {
-      $('account-hint').textContent = 'Add your name first, so your friends know who you are.';
-      return $('account-name').focus();
+    if (!data.username) {
+      editName();
+      $('name-hint').textContent = 'Choose a username first, so your friends know it is you.';
+      return;
     }
-    $('account-hint').textContent = '';
+    $('friend-hint').textContent = '';
     try {
-      if (!data.invite || data.invite.until < Date.now() + 86_400_000) update({ invite: await account.invite(data.name, data.invite) });
+      if (!data.invite || data.invite.until < Date.now() + 86_400_000) update({ invite: await account.invite(data.username, data.invite) });
       const url = `${home}#f=${data.invite.code}`;
       await navigator.clipboard.writeText(url).then(
-        () => { $('account-hint').textContent = 'Link copied. It works for a week, for anyone who has it.'; },
-        () => { $('account-hint').textContent = url; },
+        () => { $('friend-hint').textContent = 'Link copied. It works for a week, for anyone who has it.'; },
+        () => { $('friend-hint').textContent = url; },
       );
-    } catch { $('account-hint').textContent = 'Could not make a link. Check your connection.'; }
+    } catch { $('friend-hint').textContent = 'Could not make a link. Check your connection.'; }
   });
   $('sign-out').addEventListener('click', async () => {
     if (running()) { $('account-hint').textContent = 'End your session first.'; return; }
@@ -975,7 +1042,7 @@ function bind() {
       const gone = await identity.remove().then(() => true, () => false);
       identity.forget();
       signedOut();
-      $('settings').close();
+      $('account').close();
       say(gone ? 'Your account is deleted.' : 'Your history is erased. To delete the empty sign-in too, sign in and delete once more.');
     } catch { $('account-hint').textContent = 'Could not delete everything. Check your connection and try again.'; }
   });
@@ -1052,10 +1119,10 @@ function bind() {
   };
   $('open-settings').addEventListener('click', () => openSettings());
   $('open-favourites').addEventListener('click', () => openSettings($('favourites-section')));
-  $('settings').addEventListener('click', (event) => {
-    const backdrop = event.target === $('settings') && event.offsetX < 0;
-    if (!backdrop && !event.target.closest('#close-settings')) return;
-    $('settings').close();
+  for (const dialog of document.querySelectorAll('dialog')) dialog.addEventListener('click', (event) => {
+    const backdrop = event.target === dialog && event.offsetX < 0;
+    if (!backdrop && !event.target.closest('.close')) return;
+    dialog.close();
     // The dialog hands focus back to its opener; a mouse or touch user does not need it there.
     if (event.detail > 0) document.activeElement?.blur();
   });
@@ -1108,7 +1175,7 @@ function bind() {
   document.addEventListener('keydown', (event) => {
     wake();
     engine.revive();
-    if (event.repeat || event.ctrlKey || event.metaKey || event.altKey || $('settings').open) return;
+    if (event.repeat || event.ctrlKey || event.metaKey || event.altKey || document.querySelector('dialog[open], .welcoming')) return;
     if (event.target.closest?.('button, input, select, textarea, summary, a, [contenteditable]')) return;
     if (event.code === 'Space') { event.preventDefault(); toggle(); }
     else if (event.key.toLowerCase() === 'n') next();
@@ -1118,7 +1185,7 @@ function bind() {
   // After a mouse or touch click, let go of focus so shortcuts and fading keep working.
   document.addEventListener('click', (event) => {
     const control = event.target.closest('button, input[type="radio"], input[type="checkbox"]');
-    if (control && event.detail > 0 && !$('settings').open) document.activeElement?.blur();
+    if (control && event.detail > 0 && !document.querySelector('dialog[open]')) document.activeElement?.blur();
   });
   for (const type of ['pointermove', 'pointerdown', 'focusin', 'wheel']) {
     document.addEventListener(type, wake, { passive: true });
@@ -1186,6 +1253,7 @@ async function connect() {
 
 async function init() {
   bind();
+  if (store.isNew() && !location.hash && !location.search) welcome(true);
   $('name').value = data.name;
   if (store.loadSession(Date.now())) {
     // The page before a reload may take a moment to let go.
@@ -1213,7 +1281,7 @@ async function init() {
   const answer = returnedFrom(location.hash);
   if (answer) {
     forgetInvite(); // the token must not stay in the address
-    finishSignIn(answer).then(() => { drawAccount(); connect(); readFriendLink(); sync().then(loadPeople); });
+    finishSignIn(answer).then(() => { drawAccount(); connect(); readFriendLink(); return sync(); }).then(loadPeople).then(() => { if (identity.signedIn() && !data.username) openAccount(); });
   } else {
     connect();
     readFriendLink();

@@ -178,8 +178,12 @@ function noteForm(entry, onNote) {
   return form;
 }
 
-export function renderActivity({ entries, today, week }, now, { signedIn, onNote, onShare }) {
-  $('activity-total').textContent = `${formatSpan(today)} today, ${formatSpan(week)} in the last 7 days`;
+export function renderActivity({ entries, today, week, total }, now, { signedIn, onNote, onShare }) {
+  $('total-today').textContent = formatSpan(today);
+  $('total-week').textContent = formatSpan(week);
+  $('total-all').textContent = formatSpan(total);
+  $('see-activity').textContent = `${formatSpan(today)} focused today. See your progress`;
+  $('no-sessions').hidden = entries.length > 0;
   const rows = entries.slice(0, 100).map((e) => {
     const li = sessionRow(e, now);
     const actions = el('div', '', { className: 'row-actions' });
@@ -208,6 +212,7 @@ export function renderActivity({ entries, today, week }, now, { signedIn, onNote
 /** Everyone's public sessions together, newest first. */
 export function renderFeed(people, now) {
   const all = people.flatMap((p) => p.entries.map((e) => ({ ...e, name: p.name }))).filter((e) => e.focusMs >= 60_000);
+  $('feed').hidden = !all.length;
   $('feed-list').replaceChildren(...all.sort((a, b) => b.at - a.at).slice(0, 8).map((e) => {
     const li = sessionRow(e, now);
     li.prepend(el('span', e.name));
@@ -216,6 +221,7 @@ export function renderFeed(people, now) {
 }
 
 export function renderFriendList(people, onRemove) {
+  $('no-friends').hidden = people.length > 0;
   $('friend-list').replaceChildren(...people.map((p) => {
     const li = el('li', p.name);
     const button = el('button', 'Remove', { type: 'button' });

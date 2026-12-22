@@ -5,6 +5,7 @@ import { CONDITIONS, newTrial } from './trial.js';
 import { MAX_TASKS, MAX_TASK_LENGTH } from './tasks.js';
 import { validActivity } from './activity.js';
 import { ROOM } from './friends.js';
+import { validUsername } from './account.js';
 
 export const KEY = 'deep-focus:v1';
 const SESSION_KEY = 'deep-focus:session';
@@ -35,6 +36,7 @@ export const defaults = () => ({
   source: 'own', // or 'spotify', for solo sessions
   playlist: null, // { uri, name }; null carries on with what is on in Spotify
   shareNew: true, // only matters once signed in
+  username: null, // the one saved with the account; name is what a group sees
   invite: null, // { code, until }, the friend link in use
   company: 'solo',
   name: '',
@@ -95,6 +97,7 @@ export function validate(raw) {
     source: oneOf(raw.source, ['own', 'spotify'], d.source),
     playlist: isObject(raw.playlist) && /^spotify:[\w:]+$/.test(raw.playlist.uri) ? { uri: raw.playlist.uri, name: String(raw.playlist.name).slice(0, 200) } : null,
     shareNew: raw.shareNew !== false,
+    username: validUsername(raw.username) ? raw.username : null,
     invite: isObject(raw.invite) && ROOM.test(raw.invite.code) ? { code: raw.invite.code, until: within(raw.invite.until, 0, 1e14, 0) } : null,
     company: oneOf(raw.company, ['solo', 'group'], d.company),
     name: typeof raw.name === 'string' ? raw.name.slice(0, 24) : '',
@@ -138,6 +141,14 @@ export function createStore(getStorage = () => globalThis.localStorage) {
         return validate(JSON.parse(getStorage().getItem(KEY)));
       } catch {
         return defaults();
+      }
+    },
+    /** Nothing has ever been saved here, so this is someone's first visit. */
+    isNew() {
+      try {
+        return getStorage().getItem(KEY) === null;
+      } catch {
+        return false; // storage is blocked: better not to greet them on every visit
       }
     },
     loadSession(now) {

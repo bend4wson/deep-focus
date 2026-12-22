@@ -25,7 +25,7 @@ What a mode plays is set in `public/js/modes.js`.
 
 ## Tasks, activity and friends
 
-Break your work into up to 20 small tasks and tick them off. Finished sessions are listed under **Your activity** with the time focused, the tasks finished and how many friends were there. You can add a line on what you got done. Without an account the list stays in this browser.
+Break your work into up to 20 small tasks and tick them off. Finished sessions are listed under **My account** with the time focused, the tasks finished and how many friends were there. You can add a line on what you got done. Without an account the list stays in this browser.
 
 **With friends** makes a private group with an invite link. Everyone in it sees each other's name, tasks and whether they are focusing, and hears the same music at the same moment, with shared breaks. The music needs no server: each player works out the playlist from the session's start time and a shared seed (`public/js/group.js`).
 
@@ -33,7 +33,7 @@ A group lives in a Firebase Realtime Database on the free plan, in Belgium. Sign
 
 **Spotify** is an optional source for solo sessions. The page only tells your own Spotify app to play, pause and skip, so you need Premium and an open Spotify app; pulses, noise and fades do not apply. It stays hidden until `spotifyClient` in `public/js/config.js` holds the Client ID of an app from Spotify's developer dashboard. Its redirect address must be the site's address with the final slash. Spotify allows the owner plus five people, each added there by hand.
 
-**Accounts** are optional. Signing in with Google keeps your activity on all your devices and lets friends see your public sessions. New sessions are public unless you switch that off in settings, and each can be changed on its own. Public means the friends you added through a friend link, nobody else. The full history sits in `activity/`, which only you can read; public sessions are copied to `feed/`, which your friends can read. Deleting your account erases both. `scripts/check-accounts.mjs` attacks these rules on a local Firebase.
+**Accounts** are optional. Signing in with Google keeps your activity on all your devices and lets friends see your public sessions. You choose a username that nobody else has, in any mix of upper and lower case; changing it frees the old one. `names/` holds who has which, and the rules make a claim and its name change together or not at all. New sessions are public unless you switch that off in settings, and each can be changed on its own. Public means the friends you added through a friend link, nobody else. The full history sits in `activity/`, which only you can read; public sessions are copied to `feed/`, which your friends can read. Deleting your account erases both. `scripts/check-accounts.mjs` attacks these rules on a local Firebase.
 
 To run your own: create a Firebase project with a Realtime Database, run `firebase deploy --only auth,database`, and put your values in `public/js/config.js`, plus your database's address in the Content-Security-Policy in `vercel.json`. For accounts, also switch on Google sign-in with your site as an authorised redirect address, and set `googleClient`.
 
