@@ -8,13 +8,15 @@ import { emptyQueue, pickNext } from './queue.js';
 import { MODES, plays } from './modes.js';
 import * as trials from './trial.js';
 import { addTask, setDone } from './tasks.js';
-import { credit, summary } from './activity.js';
+import { credit, edit, merge, summary, tidyNote } from './activity.js';
 import { indexAt, phaseAt, playlist } from './group.js';
 import { createFriends, newRoom, roomFrom } from './friends.js';
+import { createIdentity, returnedFrom } from './identity.js';
+import { codeFrom, createAccount } from './account.js';
 import { friendsConfig } from './config.js';
 import { KEY, createStore } from './store.js';
 import { validTracks } from './tracks.js';
-import { $, check, formatDuration, formatSpan, render, renderActivity, renderChosen, renderCredits, renderMembers, renderOpenings, renderTasks, renderTrial } from './ui.js';
+import { $, check, formatDuration, formatSpan, render, renderActivity, renderChosen, renderFeed, renderFriendList, renderCredits, renderMembers, renderOpenings, renderTasks, renderTrial } from './ui.js';
 
 const HOUR = 3_600_000;
 const STILL_AFTER_MS = 4000;
@@ -92,12 +94,27 @@ const engine = createEngine({
   onInterrupted: () => pause(),
 });
 
-const friends = createFriends({
-  config: friendsConfig,
-  storage: {
-    get: () => { try { return localStorage.getItem('deep-focus:friend'); } catch { return null; } },
-    set: (value) => { try { localStorage.setItem('deep-focus:friend', value); } catch { /* a new identity next time */ } },
+const keep = {
+  get: (key) => { try { return localStorage.getItem(`deep-focus:${key}`); } catch { return null; } },
+  set: (key, value) => {
+    try {
+      if (value === null) localStorage.removeItem(`deep-focus:${key}`);
+      else localStorage.setItem(`deep-focus:${key}`, value);
+    } catch { /* a new identity next time */ }
   },
+};
+const identity = createIdentity({
+  config: friendsConfig, storage: keep,
+  onLost: () => { say('You were signed out. Sign in again to keep your devices in step.'); drawAccount(); },
+});
+const account = createAccount(identity);
+const home = location.origin + location.pathname;
+let people = []; // friends and what they share
+let asking = null; // { code, uid, name } from a friend link, waiting for a yes
+let syncing = null;
+
+const friends = createFriends({
+  config: friendsConfig, identity,
   onStatus(status) {
     if (status === connection) return;
     connection = status;
@@ -218,11 +235,143 @@ function keepProgress() {
 
 function record(what) {
   const friendsHere = live ? friends.members().filter((m) => m.uid !== friends.uid() && m.state === 'focusing').length : 0;
-  data = { ...data, activity: credit(data.activity, { at: startedAt, mode: data.mode, friends: friendsHere, ...what }) };
+  data = { ...data, activity: credit(data.activity, { at: startedAt, mode: data.mode, friends: friendsHere, public: identity.signedIn() && data.shareNew, ...what }, Date.now()) };
   drawActivity();
+  syncSoon();
 }
 
-const drawActivity = () => renderActivity(summary(data.activity, Date.now()), Date.now());
+const running = () => !['idle', 'finished'].includes(session.status);
+
+function drawActivity() {
+  if ($('activity').contains(document.activeElement) && document.activeElement.matches('input')) return; // a note being written
+  renderActivity(summary(data.activity, Date.now()), Date.now(), {
+    signedIn: identity.signedIn(),
+    onNote: (at, text) => change(at, { note: tidyNote(text) }),
+    onShare: (at, shared) => change(at, { public: shared }),
+  });
+}
+
+function change(at, changes) {
+  data = { ...data, activity: edit(data.activity, at, changes, Date.now()) };
+  save();
+  drawActivity();
+  drawNote();
+  syncSoon();
+}
+
+/** The question on the finished page. */
+function drawNote() {
+  const entry = data.activity.find((e) => e.at === startedAt && e.focusMs >= 60_000);
+  $('note-form').hidden = session.status !== 'finished' || !entry || Boolean(entry.note) || !$('rating').hidden;
+}
+
+function syncSoon(delay = 1500) {
+  if (!identity.signedIn()) return;
+  clearTimeout(syncSoon.timer);
+  syncSoon.timer = setTimeout(sync, delay);
+}
+
+/** True when the server has everything but the session still running. */
+async function sync() {
+  if (!identity.signedIn()) return false;
+  clearTimeout(syncSoon.timer);
+  if (syncing) await syncing.catch(() => {});
+  try {
+    syncing = account.sync(data.activity, data.name, running() ? startedAt : null);
+    const merged = await syncing;
+    data = { ...data, activity: merge(data.activity, merged) }; // something may have changed meanwhile
+    save();
+    drawActivity();
+    draw();
+    return true;
+  } catch {
+    return false; // the next change, or coming back to the page, tries again
+  } finally {
+    syncing = null;
+  }
+}
+
+async function loadPeople() {
+  if (!identity.signedIn() || document.hidden || running()) return;
+  try {
+    people = await account.friends();
+    drawAccount();
+  } catch { /* the old feed stays */ }
+}
+
+function drawAccount() {
+  const signedIn = identity.signedIn();
+  $('signed-out').hidden = signedIn;
+  $('signed-in').hidden = !signedIn;
+  $('account-name').value = data.name;
+  $('share-new').checked = data.shareNew;
+  renderFriendList(people, async (person) => {
+    if (!confirm(`Remove ${person.name}? You will no longer see each other's sessions.`)) return;
+    try {
+      await account.unfriend(person.uid);
+      people = people.filter((p) => p.uid !== person.uid);
+      update({ invite: null });
+    } catch { say('Could not remove them. Check your connection.'); }
+    drawAccount();
+  });
+  renderFeed(people, Date.now());
+  $('asking').hidden = !asking;
+  if (asking) {
+    $('asking-text').textContent = `${asking.name} wants to share activity with you. You will see each other's public sessions.`;
+    $('accept').textContent = signedIn ? 'Accept' : 'Sign in with Google to accept';
+  }
+  draw();
+}
+
+async function signIn() {
+  try {
+    snapshot(true);
+    location.assign(await identity.googleAddress(home));
+  } catch { say('Could not reach Google. Check your connection.'); }
+}
+
+/** Back from Google. */
+async function finishSignIn(answer) {
+  try {
+    await identity.finish(answer, home, async () => {
+      if (data.room) await identity.call('DELETE', `rooms/${data.room}/members/${identity.uid()}`);
+    });
+    say('You are signed in.');
+  } catch { say(answer.token ? 'Signing in did not work. Please try again.' : 'You did not sign in.'); }
+}
+
+function signedOut() {
+  people = [];
+  connection = null;
+  update({ activity: [], invite: null, room: null, company: 'solo' });
+  drawActivity();
+  drawAccount();
+  drawFriends();
+  draw();
+}
+
+async function readFriendLink() {
+  const code = codeFrom(location.hash);
+  if (code) {
+    keep.set('asking', code);
+    forgetInvite();
+  }
+  const waiting = code ?? keep.get('asking');
+  if (!waiting) return;
+  try {
+    const from = await account.whoInvites(waiting);
+    if (!from) {
+      keep.set('asking', null);
+      return say('That friend link has expired. Ask for a new one.');
+    }
+    if (from.uid === identity.uid()) {
+      keep.set('asking', null);
+      return say('That is your own friend link. Send it to someone else.');
+    }
+    asking = { code: waiting, ...from };
+    drawAccount();
+  } catch { say('Could not open the friend link. Check your connection and reload.'); }
+}
 
 function drawTasks() {
   const active = document.activeElement?.dataset?.task;
@@ -331,7 +480,9 @@ function view() {
 
 function draw() {
   render(view());
-  $('activity').hidden = !['idle', 'finished'].includes(session.status) || !$('sessions').childElementCount;
+  $('activity').hidden = running() || !$('sessions').childElementCount;
+  $('feed').hidden = running() || !$('feed-list').childElementCount;
+  drawNote();
   scene.refresh();
   land?.refresh();
 }
@@ -650,6 +801,75 @@ function bind() {
     drawFriends();
     draw();
   });
+  $('note-form').addEventListener('submit', (event) => {
+    event.preventDefault();
+    if (!tidyNote($('note-text').value)) return;
+    change(startedAt, { note: tidyNote($('note-text').value) });
+    $('note-text').value = '';
+    $('again').focus();
+  });
+  $('sign-in').addEventListener('click', signIn);
+  $('accept').addEventListener('click', async () => {
+    if (!identity.signedIn()) return signIn();
+    if (!data.name) {
+      say('Add your name in settings first, so your friends know who you are.');
+      return openSettings($('account-section'));
+    }
+    try {
+      await account.accept(asking.code, asking.uid);
+      keep.set('asking', null);
+      asking = null;
+      say('Done. You can now see each other’s public sessions.');
+      await sync();
+      await loadPeople();
+    } catch { say('That did not work. The link may have expired.'); }
+    drawAccount();
+  });
+  $('decline').addEventListener('click', () => { keep.set('asking', null); asking = null; drawAccount(); });
+  $('account-name').addEventListener('change', (event) => {
+    const name = event.target.value.trim().slice(0, 24);
+    if (!name) { event.target.value = data.name; return; }
+    update({ name });
+    $('name').value = name;
+    publish();
+    syncSoon();
+  });
+  $('share-new').addEventListener('change', (event) => update({ shareNew: event.target.checked }));
+  $('friend-link').addEventListener('click', async () => {
+    if (!data.name) {
+      $('account-hint').textContent = 'Add your name first, so your friends know who you are.';
+      return $('account-name').focus();
+    }
+    $('account-hint').textContent = '';
+    try {
+      if (!data.invite || data.invite.until < Date.now() + 86_400_000) update({ invite: await account.invite(data.name, data.invite) });
+      const url = `${home}#f=${data.invite.code}`;
+      await navigator.clipboard.writeText(url).then(
+        () => { $('account-hint').textContent = 'Link copied. It works for a week, for anyone who has it.'; },
+        () => { $('account-hint').textContent = url; },
+      );
+    } catch { $('account-hint').textContent = 'Could not make a link. Check your connection.'; }
+  });
+  $('sign-out').addEventListener('click', async () => {
+    if (running()) { $('account-hint').textContent = 'End your session first.'; return; }
+    if (!(await sync())) { $('account-hint').textContent = 'Your latest changes are not saved yet. Check your connection and try again.'; return; }
+    await friends.leave().catch(() => {});
+    identity.forget();
+    signedOut();
+  });
+  $('delete-account').addEventListener('click', async () => {
+    if (running()) { $('account-hint').textContent = 'End your session first.'; return; }
+    if (!confirm('Delete your account? This erases your activity, notes and friends, here and on the server. It cannot be undone.')) return;
+    try {
+      await friends.leave().catch(() => {});
+      await account.erase(data.invite);
+      const gone = await identity.remove().then(() => true, () => false);
+      identity.forget();
+      signedOut();
+      $('settings').close();
+      say(gone ? 'Your account is deleted.' : 'Your history is erased. To delete the empty sign-in too, sign in and delete once more.');
+    } catch { $('account-hint').textContent = 'Could not delete everything. Check your connection and try again.'; }
+  });
   $('cancel-session').addEventListener('click', () => friends.cancelSession().catch(() => say('Could not end it. Check your connection.')));
   $('resume-break').addEventListener('click', () => endBreak('end-break'));
   $('skip-break').addEventListener('click', () => endBreak('skip-break'));
@@ -792,9 +1012,9 @@ function bind() {
     document.addEventListener(type, wake, { passive: true });
   }
   document.addEventListener('pointerdown', () => engine.revive());
-  document.addEventListener('visibilitychange', () => { engine.revive(); if (!document.hidden) friends.wake(); follow(); drawActivity(); draw(); });
+  document.addEventListener('visibilitychange', () => { engine.revive(); if (!document.hidden) friends.wake(); follow(); drawActivity(); draw(); if (!document.hidden) { syncSoon(); loadPeople(); } });
   window.addEventListener('pagehide', () => { if (unsavedMs) keepProgress(); snapshot(true); friends.away(); });
-  window.addEventListener('hashchange', readInvite);
+  window.addEventListener('hashchange', () => { readInvite(); if (codeFrom(location.hash)) readFriendLink(); });
   // Another tab saved something: take it over, or our next save would undo it.
   window.addEventListener('storage', (event) => {
     if (event.key !== KEY) return;
@@ -855,11 +1075,20 @@ async function init() {
   restore();
   readInvite();
   drawActivity();
+  drawAccount();
   draw();
   drawTasks();
   drawWorld();
   syncSettings();
-  connect();
+  const answer = returnedFrom(location.hash);
+  if (answer) {
+    forgetInvite(); // the token must not stay in the address
+    finishSignIn(answer).then(() => { drawAccount(); connect(); readFriendLink(); sync().then(loadPeople); });
+  } else {
+    connect();
+    readFriendLink();
+    sync().then(loadPeople);
+  }
   try {
     const response = await fetch('tracks.json');
     if (!response.ok) throw new Error(response.statusText);

@@ -135,20 +135,74 @@ function when(at, now) {
 
 const RECENT = 3;
 
-export function renderActivity({ entries, today, week }, now) {
+function sessionRow(e, now) {
+  const li = el('li');
+  const company = e.friends ? `with ${count(e.friends, 'friend')}` : 'solo';
+  li.append(
+    el('strong', `${formatSpan(e.focusMs)} ${MODE_NAMES[e.mode]}, ${company}`),
+    el('span', [when(e.at, now), e.tasks && `${count(e.tasks, 'task')} finished`].filter(Boolean).join(' · ')),
+  );
+  if (e.note) li.append(el('p', e.note));
+  return li;
+}
+
+function noteForm(entry, onNote) {
+  const form = el('form', '', { className: 'add' });
+  const input = el('input', '', { type: 'text', maxLength: 140, value: entry.note, autocomplete: 'off' });
+  input.setAttribute('aria-label', 'What you got done');
+  const save = () => { input.blur(); onNote(entry.at, input.value); };
+  input.addEventListener('keydown', (event) => { if (event.key === 'Escape') { input.value = entry.note; save(); } });
+  form.addEventListener('submit', (event) => { event.preventDefault(); save(); });
+  form.append(input, el('button', 'Save', { type: 'submit' }));
+  return form;
+}
+
+export function renderActivity({ entries, today, week }, now, { signedIn, onNote, onShare }) {
   $('activity-total').textContent = `${formatSpan(today)} today, ${formatSpan(week)} in the last 7 days`;
   const rows = entries.slice(0, 100).map((e) => {
-    const li = el('li');
-    const company = e.friends ? `with ${count(e.friends, 'friend')}` : 'solo';
-    li.append(
-      el('strong', `${formatSpan(e.focusMs)} ${MODE_NAMES[e.mode]}, ${company}`),
-      el('span', [when(e.at, now), e.tasks && `${count(e.tasks, 'task')} finished`].filter(Boolean).join(' · ')),
-    );
+    const li = sessionRow(e, now);
+    const actions = el('div', '', { className: 'row-actions' });
+    const note = el('button', e.note ? 'Edit note' : 'Add a note', { type: 'button', className: 'bare small' });
+    note.addEventListener('click', () => {
+      const form = noteForm(e, onNote);
+      actions.replaceWith(form);
+      form.querySelector('input').focus();
+    });
+    actions.append(note);
+    if (signedIn) {
+      const share = el('button', e.public ? 'Public' : 'Private', { type: 'button', className: 'bare small' });
+      share.title = e.public ? 'Friends can see this. Press to make it private.' : 'Only you can see this. Press to make it public.';
+      share.setAttribute('aria-label', `${e.public ? 'Public' : 'Private'}. ${share.title}`);
+      share.addEventListener('click', () => onShare(e.at, !e.public));
+      actions.append(share);
+    }
+    li.append(actions);
     return li;
   });
   $('sessions').replaceChildren(...rows.slice(0, RECENT));
   $('earlier').replaceChildren(...rows.slice(RECENT));
   $('earlier-box').hidden = rows.length <= RECENT;
+}
+
+/** Everyone's public sessions together, newest first. */
+export function renderFeed(people, now) {
+  const all = people.flatMap((p) => p.entries.map((e) => ({ ...e, name: p.name }))).filter((e) => e.focusMs >= 60_000);
+  $('feed-list').replaceChildren(...all.sort((a, b) => b.at - a.at).slice(0, 8).map((e) => {
+    const li = sessionRow(e, now);
+    li.prepend(el('span', e.name));
+    return li;
+  }));
+}
+
+export function renderFriendList(people, onRemove) {
+  $('friend-list').replaceChildren(...people.map((p) => {
+    const li = el('li', p.name);
+    const button = el('button', 'Remove', { type: 'button' });
+    button.setAttribute('aria-label', `Remove ${p.name}`);
+    button.addEventListener('click', () => onRemove(p));
+    li.append(button);
+    return li;
+  }));
 }
 
 export function renderTasks(tasks, { onTick, onRemove }) {

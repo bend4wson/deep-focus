@@ -36,7 +36,7 @@ test('round trip, including blind test results', () => {
   const storage = memory();
   const store = createStore(() => storage);
   const result = { condition: '16', guess: 'off', focus: 4, drifted: 1 };
-  const data = { ...defaults(), activity: [{ at: 5, mode: 'focus', focusMs: 60_000, tasks: 1, friends: 2 }], mode: 'reading', trial: { pending: '8', bag: ['off'], results: [result], ended: false } };
+  const data = { ...defaults(), activity: [{ at: 5, mode: 'focus', focusMs: 60_000, tasks: 1, friends: 2, note: 'Intro', public: true, edited: 7 }], mode: 'reading', trial: { pending: '8', bag: ['off'], results: [result], ended: false } };
   store.save(data);
   assert.deepEqual(store.load(), data);
 });

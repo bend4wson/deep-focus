@@ -55,14 +55,12 @@ export function sessionOf(tree, now) {
 
 /**
  * onChange() after anything in the room changed. onStatus('connecting' | 'live' | 'offline' | 'expired').
- * storage holds the anonymous identity between visits.
+ * identity comes from identity.js.
  */
-export function createFriends({ config, onChange, onStatus, storage }) {
+export function createFriends({ config, identity, onChange, onStatus }) {
   let room = null;
   let tree = null;
   let me = null; // what others see: { name, state, tasks }
-  let identity = null; // { uid, token, until }
-  let signingIn = null;
   let stream = null;
   let offset = 0;
   let sendTimer, retryTimer;
@@ -71,40 +69,7 @@ export function createFriends({ config, onChange, onStatus, storage }) {
 
   const now = () => Date.now() + offset;
 
-  async function post(url, body) {
-    const response = await fetch(`${url}?key=${config.apiKey}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    if (!response.ok) throw Object.assign(new Error('sign-in'), { status: response.status });
-    return response.json();
-  }
-
-  async function signIn() {
-    const saved = storage.get();
-    if (saved) {
-      try {
-        const r = await post('https://securetoken.googleapis.com/v1/token', { grant_type: 'refresh_token', refresh_token: saved });
-        storage.set(r.refresh_token);
-        return { uid: r.user_id, token: r.id_token, until: Date.now() + r.expires_in * 1000 };
-      } catch (error) {
-        if (error.status !== 400) throw error; // offline or busy: keep the identity and try later
-      }
-    }
-    const r = await post('https://identitytoolkit.googleapis.com/v1/accounts:signUp', { returnSecureToken: true });
-    storage.set(r.refreshToken);
-    return { uid: r.localId, token: r.idToken, until: Date.now() + r.expiresIn * 1000 };
-  }
-
-  async function auth() {
-    if (identity && identity.until > Date.now() + 5 * 60_000) return identity;
-    signingIn ??= signIn().finally(() => { signingIn = null; });
-    return (identity = await signingIn);
-  }
-
-  async function call(method, path, body, keepalive = false) {
-    const { token } = await auth();
-    const response = await fetch(`${config.database}/rooms/${path}.json?auth=${token}`, { method, keepalive, body: body && JSON.stringify(body) });
-    if (!response.ok) throw Object.assign(new Error(`${method} refused`), { status: response.status });
-    return response.json();
-  }
+  const call = (method, path, body, options) => identity.call(method, `rooms/${path}`, body, options);
 
   const entry = () => ({
     name: me.name, state: me.state, seen: NOW,
@@ -118,7 +83,7 @@ export function createFriends({ config, onChange, onStatus, storage }) {
     sentAt = Date.now();
     try {
       const before = Date.now();
-      const { uid } = await auth();
+      const { uid } = await identity.auth();
       if (!room) return;
       const { seen } = await call('PUT', `${room}/members/${uid}`, entry());
       if (Number.isFinite(seen)) offset = seen - (before + Date.now()) / 2;
@@ -130,7 +95,7 @@ export function createFriends({ config, onChange, onStatus, storage }) {
     stream?.close();
     const wanted = room;
     try {
-      const { token } = await auth();
+      const { token } = await identity.auth();
       if (room !== wanted || !room) return;
       stream = new EventSource(`${config.database}/rooms/${room}.json?auth=${token}`);
     } catch {
@@ -147,7 +112,7 @@ export function createFriends({ config, onChange, onStatus, storage }) {
     own.addEventListener('put', receive('put'));
     own.addEventListener('patch', receive('patch'));
     // The hourly token ran out, or the room did.
-    own.addEventListener('auth_revoked', () => { identity = null; again(); });
+    own.addEventListener('auth_revoked', () => { identity.renew(); again(); });
     own.addEventListener('cancel', again);
     own.onerror = () => { if (own === stream) { onStatus('offline'); if (own.readyState === EventSource.CLOSED) again(); } };
   }
@@ -170,12 +135,12 @@ export function createFriends({ config, onChange, onStatus, storage }) {
   return {
     now,
     beat,
-    uid: () => identity?.uid ?? null,
+    uid: identity.uid,
     members: () => membersOf(tree, now()),
     session: () => sessionOf(tree, now()),
     /** Throws with status 401 when the group has expired. */
     async join(id, profile) {
-      const { uid } = await auth();
+      const { uid } = await identity.auth();
       me = profile;
       // Both or neither: a room without an expiry date cannot be read or written.
       await call('PATCH', id, { [`members/${uid}`]: entry(), expires: Date.now() + 30 * DAY });
@@ -193,15 +158,15 @@ export function createFriends({ config, onChange, onStatus, storage }) {
       sendTimer ||= setTimeout(send, 600);
     },
     async startSession(session) {
-      const { uid } = await auth();
+      const { uid } = await identity.auth();
       const saved = await call('PUT', `${room}/session`, { ...session, by: uid });
       tree = applyEvent(tree, { type: 'put', path: '/session', data: saved }); // the stream repeats this a moment later
     },
     cancelSession: () => call('DELETE', `${room}/session`),
     away() {
-      if (!room || !me || !identity) return;
+      if (!room || !me || !identity.uid()) return;
       sentAt = 0;
-      call('PATCH', `${room}/members/${identity.uid}`, { state: 'away', seen: NOW }, true).catch(() => {});
+      call('PATCH', `${room}/members/${identity.uid()}`, { state: 'away', seen: NOW }, { keepalive: true }).catch(() => {});
     },
     wake() {
       if (!room) return;
@@ -217,7 +182,7 @@ export function createFriends({ config, onChange, onStatus, storage }) {
       clearTimeout(retryTimer);
       stream?.close();
       stream = null;
-      const { uid } = await auth();
+      const { uid } = await identity.auth();
       if (id) await call('DELETE', `${id}/members/${uid}`);
     },
   };

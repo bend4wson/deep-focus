@@ -3,7 +3,7 @@ import { recipe } from './recipe.js';
 import { MODES } from './modes.js';
 import { CONDITIONS, newTrial } from './trial.js';
 import { MAX_TASKS, MAX_TASK_LENGTH } from './tasks.js';
-import { MAX_ENTRIES } from './activity.js';
+import { validActivity } from './activity.js';
 import { ROOM } from './friends.js';
 
 export const KEY = 'deep-focus:v1';
@@ -32,6 +32,8 @@ export const defaults = () => ({
   trial: newTrial(),
   tasks: [],
   activity: [],
+  shareNew: true, // only matters once signed in
+  invite: null, // { code, until }, the friend link in use
   company: 'solo',
   name: '',
   room: null,
@@ -62,15 +64,6 @@ const validTasks = (list) =>
     .slice(0, MAX_TASKS)
     .map((t) => ({ id: t.id, text: t.text.slice(0, MAX_TASK_LENGTH), done: t.done === true }));
 
-const validActivity = (list) =>
-  (Array.isArray(list) ? list : [])
-    .filter((e) => isObject(e) && within(e.at, 1, 1e14, null) !== null && Object.hasOwn(MODES, e.mode))
-    .slice(-MAX_ENTRIES)
-    .map((e) => ({
-      at: e.at, mode: e.mode, focusMs: within(e.focusMs, 0, 1e9, 0),
-      tasks: within(e.tasks, 0, 1000, 0), friends: within(e.friends, 0, 1000, 0),
-    }));
-
 export function validate(raw) {
   const d = defaults();
   if (!isObject(raw)) return d;
@@ -96,6 +89,8 @@ export function validate(raw) {
     trial: validTrial(raw.trial),
     tasks: validTasks(raw.tasks),
     activity: validActivity(raw.activity),
+    shareNew: raw.shareNew !== false,
+    invite: isObject(raw.invite) && ROOM.test(raw.invite.code) ? { code: raw.invite.code, until: within(raw.invite.until, 0, 1e14, 0) } : null,
     company: oneOf(raw.company, ['solo', 'group'], d.company),
     name: typeof raw.name === 'string' ? raw.name.slice(0, 24) : '',
     room: typeof raw.room === 'string' && ROOM.test(raw.room) ? raw.room : null,

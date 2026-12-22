@@ -25,13 +25,15 @@ What a mode plays is set in `public/js/modes.js`.
 
 ## Tasks, activity and friends
 
-Break your work into up to 20 small tasks and tick them off. Finished sessions are listed under **Your activity** with the time focused, the tasks finished and how many friends were there. The list stays in this browser.
+Break your work into up to 20 small tasks and tick them off. Finished sessions are listed under **Your activity** with the time focused, the tasks finished and how many friends were there. You can add a line on what you got done. Without an account the list stays in this browser.
 
 **With friends** makes a private group with an invite link. Everyone in it sees each other's name, tasks and whether they are focusing, and hears the same music at the same moment, with shared breaks. The music needs no server: each player works out the playlist from the session's start time and a shared seed (`public/js/group.js`).
 
 A group lives in a Firebase Realtime Database on the free plan, in Belgium. Sign-in is anonymous. The key in `public/js/config.js` only names the project; `database.rules.json` decides who may do what, and `node scripts/check-rules.mjs` tests those rules against the real database. Leaving a group deletes your entry. Groups can no longer be read 30 days after someone last joined.
 
-To run your own: create a Firebase project with a Realtime Database, run `firebase deploy --only auth,database`, and put your values in `public/js/config.js`, plus your database's address in the Content-Security-Policy in `vercel.json`.
+**Accounts** are optional. Signing in with Google keeps your activity on all your devices and lets friends see your public sessions. New sessions are public unless you switch that off in settings, and each can be changed on its own. Public means the friends you added through a friend link, nobody else. The full history sits in `activity/`, which only you can read; public sessions are copied to `feed/`, which your friends can read. Deleting your account erases both. `scripts/check-accounts.mjs` attacks these rules on a local Firebase.
+
+To run your own: create a Firebase project with a Realtime Database, run `firebase deploy --only auth,database`, and put your values in `public/js/config.js`, plus your database's address in the Content-Security-Policy in `vercel.json`. For accounts, also switch on Google sign-in with your site as an authorised redirect address, and set `googleClient`.
 
 A reload does not lose your place. The session comes back paused, at the same track and position, because browsers allow no sound before a tap.
 

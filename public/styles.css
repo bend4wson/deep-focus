@@ -182,9 +182,14 @@ aside {
 aside h2 { font-size: 1.125rem; }
 aside button, aside input[type='text'] { min-height: 44px; }
 .members span, .sessions span { color: var(--quiet); }
-#activity:not([hidden]) { border: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+#activity:not([hidden]), #feed:not([hidden]) { border: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
 .sessions { list-style: none; display: flex; flex-direction: column; gap: 12px; }
-.sessions li { display: flex; flex-direction: column; gap: 2px; }
+.sessions li { display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
+.row-actions { display: flex; gap: 16px; }
+.row-actions button { padding: 0; }
+.stack:not([hidden]), #asking:not([hidden]) { display: flex; flex-direction: column; gap: 16px; }
+#note-form { flex-wrap: wrap; align-items: center; max-width: 520px; }
+#note-form label { flex-basis: 100%; }
 #earlier { margin-top: 12px; max-height: 240px; overflow-y: auto; }
 #activity details { border: 0; padding: 0; }
 #activity summary { min-height: 44px; align-content: center; font-size: 1rem; font-weight: 400; color: var(--quiet); }

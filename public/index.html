@@ -139,10 +139,24 @@
       </div>
     </form>
 
+    <form id="note-form" class="add" hidden>
+      <label for="note-text">What did you get done?</label>
+      <input type="text" id="note-text" maxlength="140" autocomplete="off">
+      <button type="submit">Save</button>
+    </form>
+
     <p class="note"><span id="note" role="status"></span> <button type="button" id="retry" hidden>Try again</button></p>
   </main>
 
-  <aside aria-label="Tasks and friends">
+  <aside aria-label="Tasks, friends and activity">
+    <div id="asking" hidden>
+      <p id="asking-text"></p>
+      <div class="actions">
+        <button type="button" id="accept" class="solid">Accept</button>
+        <button type="button" id="decline" class="bare">Not now</button>
+      </div>
+    </div>
+
     <h2 id="tasks-title">Your tasks</h2>
     <ul id="tasks" class="tasks" aria-labelledby="tasks-title"></ul>
     <form id="add-task" class="add">
@@ -152,7 +166,7 @@
     <button type="button" id="clear-done" class="bare small" hidden>Clear finished tasks</button>
 
     <div id="friends" hidden>
-      <h2>Friends</h2>
+      <h2>In your group</h2>
       <p id="friends-state" class="hint" role="status"></p>
       <ul id="members" class="members"></ul>
       <div class="actions">
@@ -170,6 +184,11 @@
         <ul id="earlier" class="sessions"></ul>
       </details>
     </section>
+
+    <section id="feed" aria-labelledby="feed-title" hidden>
+      <h2 id="feed-title">Friends' activity</h2>
+      <ul id="feed-list" class="sessions" aria-labelledby="feed-title"></ul>
+    </section>
   </aside>
 
   <p class="keys fades">Space plays or pauses. N is next. F is favourite. M turns the music off or on.</p>
@@ -181,6 +200,27 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
       </button>
     </div>
+
+    <section id="account-section">
+      <h3>Account</h3>
+      <div id="signed-out" class="stack">
+        <p>Sign in to keep your activity on all your devices and share it with friends.</p>
+        <p class="hint">New sessions will be public, which means that friends you add can see them, with your note. You can switch that off, or make any session private. Sessions from before you sign in stay private. It is all stored with Google Firebase in Belgium until you delete your account.</p>
+        <div class="actions"><button type="button" id="sign-in" class="solid">Sign in with Google</button></div>
+      </div>
+      <div id="signed-in" class="stack" hidden>
+        <label class="row">Your name <input type="text" id="account-name" maxlength="24" autocomplete="nickname"></label>
+        <label class="check"><input type="checkbox" id="share-new"> Make new sessions public</label>
+        <p class="hint">Public sessions can be seen by the friends below, and nobody else. Change any one of them in your activity.</p>
+        <ul id="friend-list" class="list"></ul>
+        <div class="actions">
+          <button type="button" id="friend-link">Copy friend link</button>
+          <button type="button" id="sign-out">Sign out</button>
+          <button type="button" id="delete-account" class="bare">Delete account</button>
+        </div>
+      </div>
+      <p class="hint" id="account-hint" role="status"></p>
+    </section>
 
     <section id="favourites-section">
       <h3>Favourites</h3>
@@ -262,7 +302,7 @@
         <dt>Pink noise</dt>
         <dd>Noise helps people with ADHD traits a little and slightly harms others. Moderate evidence, so it starts off.</dd>
         <dt>Tasks and activity</dt>
-        <dd>Tracking progress helps people reach goals, more so when they report it to someone. Moderate evidence. Your activity lists what you did and stays in this browser. There are no points or rankings, because rankings can put people off.</dd>
+        <dd>Tracking progress helps people reach goals, more so when they report it to someone. Moderate evidence. Your activity lists what you did. Without an account it stays in this browser. There are no points or rankings, because rankings can put people off.</dd>
         <dt>Focusing with friends</dt>
         <dd>Company seems to help a little with simple work and can get in the way of hard problems. Nobody has tested silent online sessions of several hours properly. Weak evidence.</dd>
         <dt>Moving landscape</dt>
