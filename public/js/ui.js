@@ -125,7 +125,7 @@ export function renderCredits(tracks) {
 }
 
 /** A list of chosen tracks with one button each. */
-export function renderChosen(id, tracks, action, onPress) {
+export function renderChosen(id, tracks, action, onPress, onPlay) {
   $(id).replaceChildren(
     ...tracks.map((t) => {
       const li = el('li');
@@ -134,7 +134,14 @@ export function renderChosen(id, tracks, action, onPress) {
       const button = el('button', action, { type: 'button' });
       button.setAttribute('aria-label', `${action}: ${t.title}`);
       button.addEventListener('click', () => onPress(t.id));
-      li.append(name, button);
+      if (onPlay) {
+        const play = el('button', 'Play now', { type: 'button' });
+        play.setAttribute('aria-label', `Play now: ${t.title}`);
+        play.addEventListener('click', () => onPlay(t));
+        button.className = 'bare small';
+        name.append(button);
+        li.append(name, play);
+      } else li.append(name, button);
       return li;
     }),
   );

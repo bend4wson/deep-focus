@@ -287,6 +287,7 @@ h4 { font-size: 1rem; font-weight: 600; margin: 8px 0; }
 :is(#blocked, #favourites) :is(strong, span) { display: block; }
 :is(#blocked, #favourites) span { color: var(--quiet); }
 :is(#blocked, #favourites) button { flex: none; }
+#favourites button.small { text-decoration: underline; text-underline-offset: 3px; }
 #credits li span { display: block; color: var(--quiet); }
 #credits a { margin-right: 16px; }
 #trial-results { display: flex; flex-direction: column; gap: 12px; }

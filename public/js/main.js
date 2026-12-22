@@ -4,7 +4,7 @@ import { createEngine } from './engine.js';
 import { createScene } from './scene.js';
 import { createGrid } from './grid.js';
 import { createSessionReducer, idle, planComplete, breakDue } from './session.js';
-import { emptyQueue, pickNext } from './queue.js';
+import { emptyQueue, pickNext, putNext } from './queue.js';
 import { MODES, plays } from './modes.js';
 import * as trials from './trial.js';
 import { addTask, setDone } from './tasks.js';
@@ -30,6 +30,7 @@ let tracks = [];
 let queue = emptyQueue;
 let beforePick = emptyQueue;
 let isFirst = true;
+let chosen = null; // a favourite picked by hand, to play next
 let current = null;
 let blind = null; // { mode, depth } while this session belongs to the blind test
 let live = null; // { session, items, next } while taking part in a shared session
@@ -60,6 +61,13 @@ const local = createEngine({
       return { ...item, startsAt: item.startsAt - (friends.now() - Date.now()) };
     }
     beforePick = queue;
+    if (chosen) {
+      const track = chosen;
+      chosen = null;
+      isFirst = false;
+      queue = putNext(queue, track);
+      return track;
+    }
     const options = {
       mode: data.mode, blocked: data.blocked, favourites: data.favourites, onlyFavourites: data.onlyFavourites, isFirst,
       openingId: openingId(), focusSeconds: (session.focusMs ?? 0) / 1000,
@@ -595,7 +603,7 @@ function view() {
       time = { text: t.text, unit: `${t.unit} left` };
     } else time = { text: `${data.hours}:00`, unit: data.hours === 1 ? 'hour' : 'hours' };
     if (!shared && !data.hours) time = { text: '0:00', unit: 'open ended' };
-    v.title = 'Deep focus';
+    v.title = 'FlowMaster';
   } else if (s.status === 'on-break') {
     const left = s.endsAt - Date.now();
     v.breakOver = left <= 0;
@@ -617,7 +625,7 @@ function view() {
     time = { text: t.text, unit: `${t.unit} ${what}` };
     v.progress = left === null ? null : live ? 1 - left / (live.session.end - live.session.start) : Math.min(1, s.focusMs / s.plannedMs);
     if (s.status === 'paused') v.message = returning ? 'Finding your friends’ session again.' : pickUp ? 'Picked up where you left off. Press Resume.' : 'Paused';
-    v.title = s.status === 'paused' ? `Paused, ${t.text} ${what}` : `${t.text} ${what} · Deep focus`;
+    v.title = s.status === 'paused' ? `Paused, ${t.text} ${what}` : `${t.text} ${what} · FlowMaster`;
   }
   return { ...v, figure: time.text, unit: time.unit };
 }
@@ -694,7 +702,11 @@ function syncSettings() {
       update({ [list]: left, ...(list === 'favourites' && !left.length ? { onlyFavourites: false } : {}) });
       draw();
       $('close-settings').focus();
-    });
+    }, list === 'favourites' && ((track) => {
+      const problem = playNow(track);
+      if (problem) $('favourites-hint').textContent = problem;
+      else $('settings').close();
+    }));
   }
   $('blocked-section').hidden = !data.blocked.length;
   $('only-favourites').checked = data.onlyFavourites;
@@ -891,6 +903,32 @@ function replaceTrack() {
   pickUp = null;
   current = null;
   draw();
+}
+
+/** Blends into this track now; afterwards the queue goes on as usual. Returns why it cannot, or nothing. */
+function playNow(track) {
+  const { status } = session;
+  if (live || returning || (grouped() && !running())) return 'With friends everyone hears the same music. Choose Solo to play a favourite.';
+  if (running() && engine === remote) return 'This session plays from Spotify. End it first.';
+  if (winding) return 'The music is already fading out. Try again in a moment.';
+  if (busy || !$('rating').hidden) return 'Finish what is on the page first.';
+  if (current?.id === track.id && status === 'playing') return `${track.title} is already playing.`;
+  if (current?.id === track.id && status === 'paused') { resume(); return ''; }
+  dropPreload();
+  chosen = track;
+  if (!running()) {
+    engine = local;
+    begin(data.hours ? data.hours * HOUR : null, data.breakMinutes * 60_000);
+  } else if (status === 'on-break') endBreak('end-break');
+  else if (pickUp) {
+    pickUp = null;
+    current = null;
+    resume();
+  } else {
+    engine.next(recipe.crossfadeSeconds);
+    if (status === 'paused') resume();
+  }
+  return '';
 }
 
 function toggleFavourite() {
@@ -1167,7 +1205,7 @@ function bind() {
     const { results } = data.trial;
     const file = new Blob([JSON.stringify({ exported: new Date().toISOString(), sessions: results }, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(file);
-    Object.assign(document.createElement('a'), { href: url, download: 'deep-focus-blind-test.json' }).click();
+    Object.assign(document.createElement('a'), { href: url, download: 'flowmaster-blind-test.json' }).click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   });
 
@@ -1293,7 +1331,7 @@ async function init() {
   if (code) {
     history.replaceState(null, '', location.pathname);
     spotify.finish(code, home).then(
-      () => { say('Spotify is connected. Deep focus music stays on until you choose Spotify.'); return loadPlaylists(); },
+      () => { say('Spotify is connected. FlowMaster music stays on until you choose Spotify.'); return loadPlaylists(); },
       () => say(code.code ? 'Connecting Spotify did not work. Please try again.' : 'Spotify was not connected.'),
     ).then(drawSpotify);
   } else loadPlaylists();

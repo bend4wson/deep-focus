@@ -360,11 +360,12 @@ export function createEngine({ recipe = defaultRecipe, getNext, onTrack, onProgr
     },
     resume,
     stop,
-    next() {
+    /** The current track plays on until the next one is ready, then they overlap for this long. */
+    next(seconds = recipe.skipFadeSeconds) {
       if (!ctx || !deck().track) return;
       wind = null;
       if (playing) ramp(fader.gain, 1, 0.5); // cancels a wind-down in progress
-      advance(recipe.skipFadeSeconds);
+      advance(seconds);
     },
     /** Seconds into the audible track. */
     position: () => (ctx && deck().track ? deck().el.currentTime : 0),

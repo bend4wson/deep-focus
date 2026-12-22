@@ -1,4 +1,4 @@
-# Deep focus
+# FlowMaster
 
 A web audio player for long stretches of desk work. It plays instrumental music with crossfades, reminds you to take breaks, and can run a blind test on whether rhythmic pulses in the sound do anything for you.
 
@@ -11,7 +11,7 @@ npm start   # http://127.0.0.1:4173, with the production headers
 npm test
 ```
 
-Space starts, pauses and resumes. N skips. F marks a favourite, which then comes up sooner; the Favourites button lists them and can play only those. M turns the music off or on while the session carries on.
+Space starts, pauses and resumes. N skips. F marks a favourite, which then comes up sooner; the Favourites button lists them, plays one now, or plays only those. M turns the music off or on while the session carries on.
 
 The track list is `public/tracks.json`. A track's `file` is either a path relative to the site or a URL on the audio host named in `public/js/tracks.js`. To host audio elsewhere, change that constant and `media-src` in `vercel.json` together. The host must send `Access-Control-Allow-Origin`.
 

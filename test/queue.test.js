@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { emptyQueue, pickNext } from '../public/js/queue.js';
+import { emptyQueue, pickNext, putNext } from '../public/js/queue.js';
 
 const make = (n, set) =>
   Array.from({ length: n }, (_, i) => ({ id: `${set}${i}`, set, artist: `artist${i % 5}`, bpm: 70 + ((i * 13) % 60), seconds: 180 + ((i * 41) % 240) }));
@@ -126,4 +126,10 @@ test('only favourites means only those, from any mode, without a repeat in a row
     assert.ok(heard.every((id, i) => id !== heard[i - 1]));
   }
   assert.ok(play(3600, { mode: 'focus', favourites: [], onlyFavourites: true }, 5).length > 5);
+});
+
+test('a track put next by hand counts as heard, and picking goes on from it', () => {
+  const after = putNext({ played: [flow[1].id, flow[2].id], last: flow[2].id }, flow[1]);
+  assert.deepEqual(after, { played: [flow[2].id, flow[1].id], last: flow[1].id });
+  assert.notEqual(pickNext(after, [flow[1], flow[2], flow[3]], { mode: 'focus' }, Math.random).track.id, flow[1].id);
 });

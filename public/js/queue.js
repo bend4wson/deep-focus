@@ -46,6 +46,9 @@ export function pickNext(queue, tracks, options, rng, rules = recipe) {
   return take(played, choices[index < 0 ? choices.length - 1 : index]);
 }
 
+/** Puts a track next whatever the mode; picking goes on from it afterwards. */
+export const putNext = (queue, track) => take(queue.played, track).queue;
+
 function take(played, track) {
   return { track, queue: { played: [...played.filter((id) => id !== track.id), track.id], last: track.id } };
 }
