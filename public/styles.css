@@ -120,7 +120,7 @@ button:active { transform: scale(0.98); }
 }
 button.primary { background: var(--accent); border-color: var(--accent); color: var(--ground); font-weight: 650; font-size: 1.25rem; min-height: 64px; padding: 0 56px; }
 button.solid { background: var(--ink); border-color: var(--ink); color: var(--ground); font-weight: 600; }
-button.bare { border-color: transparent; color: var(--quiet); }
+button.bare { border-color: transparent; background: none; color: var(--quiet); }
 button.round { width: 48px; padding: 0; flex: none; }
 svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 #toggle .icon-play, #toggle.paused .icon-pause { display: none; }
@@ -154,6 +154,9 @@ input[type='checkbox']:checked::before { background: var(--ground); transform: t
 input:disabled { opacity: 0.45; }
 
 .row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 16px; }
+.row:has(input[type='range'], select) { flex-wrap: nowrap; }
+.row input[type='range'] { flex: 0 1 240px; min-width: 0; }
+.row select { flex: 0 1 auto; min-width: 0; max-width: 240px; text-overflow: ellipsis; }
 .check { display: flex; align-items: center; gap: 12px; min-height: 44px; }
 .hint { color: var(--quiet); margin-top: 6px; }
 
@@ -175,7 +178,7 @@ dialog {
   overscroll-behavior: contain;
 }
 dialog::backdrop { background: rgb(5 18 15 / 0.6); }
-dialog button, dialog select { background: var(--raised); }
+dialog button:not(.bare), dialog select { background: var(--raised); }
 dialog button.solid { background: var(--ink); }
 dialog .segmented { background: var(--ground); }
 .sheet-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
@@ -203,6 +206,8 @@ body.still { cursor: none; }
 body.still .fades { opacity: 0; pointer-events: none; }
 
 @media (max-width: 699px) {
+  .row input[type='range'] { flex-basis: 170px; }
+  .row select { max-width: 200px; }
   main { gap: 16px; }
   .choices, .choices .segmented { width: 100%; }
   .choices .segmented span { padding: 10px 6px; min-width: 0; }

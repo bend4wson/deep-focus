@@ -69,7 +69,10 @@ export function createScene(canvas, { level, depth }) {
       g.strokeStyle = LIGHT;
       g.lineCap = 'round';
       g.lineWidth = lerp(2, 5, far);
-      g.globalAlpha = born * 0.85 * far ** 1.3;
+      // On a phone the timer sits on the path, so the light dims before it gets there.
+      const low = narrow ? (cy + ring * SQUASH) / height : 0;
+      const clear = Math.min(1, Math.max(0.2, 1 - (low - 0.38) / 0.07));
+      g.globalAlpha = born * 0.85 * far ** 1.3 * clear;
       trace(cx, cy, ring, middle - spread, middle + spread);
     }
     g.globalAlpha = 1;
