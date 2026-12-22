@@ -95,7 +95,7 @@ export function createScene(canvas, { level, depth, pace = () => 1 }) {
   function run() {
     cancelAnimationFrame(frame);
     frame = 0;
-    if (document.hidden) return;
+    if (document.hidden || canvas.hidden) return;
     if (still.matches) {
       swell = 0;
       settled = depth();
@@ -112,6 +112,11 @@ export function createScene(canvas, { level, depth, pace = () => 1 }) {
   run();
 
   return {
+    show(on) {
+      canvas.hidden = !on;
+      if (on) resize();
+      run();
+    },
     /** Redraw the still composition after the depth has moved on. */
     refresh() {
       if (still.matches && Math.abs(depth() - settled) > 0.05) run();
