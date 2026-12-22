@@ -844,6 +844,7 @@ async function connect() {
 
 async function init() {
   bind();
+  document.body.inert = false; // until now a click on Add would have submitted the form and stalled the page
   $('name').value = data.name;
   restore();
   readInvite();
