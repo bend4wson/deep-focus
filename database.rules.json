@@ -24,7 +24,7 @@
         "members": {
           "$uid": {
             ".write": "auth != null && auth.uid === $uid && $room.matches(/^[A-Za-z0-9_-]{22}$/) && (!newData.exists() || newData.parent().parent().child('expires').val() > now)",
-            ".validate": "newData.hasChildren(['name', 'level', 'state', 'seen'])",
+            ".validate": "newData.hasChildren(['name', 'state', 'seen'])",
             "name": { ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 24" },
             "level": { ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 999" },
             "state": { ".validate": "newData.isString() && newData.val().matches(/^(here|focusing|paused|break|away)$/)" },

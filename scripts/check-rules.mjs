@@ -19,7 +19,7 @@ const expect = (allowed, name, { ok, body }) => {
 };
 const NOW = { '.sv': 'timestamp' };
 const DAY = 86_400_000;
-const me = (extra) => ({ name: 'Ana', level: 1, state: 'here', seen: NOW, ...extra });
+const me = (extra) => ({ name: 'Ana', state: 'here', seen: NOW, ...extra });
 const room = `rooms/${newRoom()}`;
 const now = Date.now();
 const session = (who, extra) => ({ start: now, end: now + 3_600_000, breakMinutes: 60, mode: 'focus', seed: 5, by: who.uid, ...extra });
@@ -47,7 +47,6 @@ for (const [name, extra] of Object.entries({
   'a long name': { name: 'x'.repeat(25) }, 'an empty name': { name: '' }, 'a made-up state': { state: 'x' }, 'a faked time': { seen: 1 },
   'an extra field': { email: 'x' }, 'a long task': { tasks: { t00: { text: 'x'.repeat(81), done: false } } },
   'more than 20 tasks': { tasks: { t20: { text: 'x', done: false } } }, 'extra task data': { tasks: { t00: { text: 'x', done: false, more: 1 } } },
-  'a huge level': { level: 1e6 },
 })) expect(false, name, await call(ana, 'PUT', `${room}/members/${ana.uid}`, me(extra)));
 expect(false, 'a session in someone else’s name', await call(bo, 'PUT', `${room}/session`, session(ana)));
 expect(false, 'a session of nine hours', await call(ana, 'PUT', `${room}/session`, session(ana, { end: now + 9 * 3_600_000 })));

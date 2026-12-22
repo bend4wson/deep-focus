@@ -1,5 +1,6 @@
 // The DOM: element lookup, building lists from data, and drawing a view model. No decisions here.
 import { byArtist } from './tracks.js';
+import { dayStart } from './activity.js';
 
 export const $ = (id) => document.getElementById(id);
 
@@ -116,10 +117,38 @@ export function renderChosen(id, tracks, action, onPress) {
   );
 }
 
-export function renderLevel({ level, share, left }) {
-  set($('level'), 'textContent', `Level ${level}`);
-  set($('level-left'), 'textContent', `${left} points to level ${level + 1}`);
-  set($('level-progress'), 'value', share);
+/** 52 min, or 1 h 20 min. */
+export function formatSpan(ms) {
+  const minutes = Math.floor(ms / 60_000);
+  const h = Math.floor(minutes / 60);
+  return [h && `${h} h`, (minutes % 60 || !h) && `${minutes % 60} min`].filter(Boolean).join(' ');
+}
+
+const MODE_NAMES = { focus: 'Focus', energy: 'Energy', reading: 'Reading and writing' };
+const count = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
+
+function when(at, now) {
+  const day = at >= dayStart(now) ? 'Today' : at >= dayStart(now, 1) ? 'Yesterday'
+    : new Date(at).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+  return `${day}, ${new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+}
+
+const RECENT = 3;
+
+export function renderActivity({ entries, today, week }, now) {
+  $('activity-total').textContent = `${formatSpan(today)} today, ${formatSpan(week)} in the last 7 days`;
+  const rows = entries.slice(0, 100).map((e) => {
+    const li = el('li');
+    const company = e.friends ? `with ${count(e.friends, 'friend')}` : 'solo';
+    li.append(
+      el('strong', `${formatSpan(e.focusMs)} ${MODE_NAMES[e.mode]}, ${company}`),
+      el('span', [when(e.at, now), e.tasks && `${count(e.tasks, 'task')} finished`].filter(Boolean).join(' · ')),
+    );
+    return li;
+  });
+  $('sessions').replaceChildren(...rows.slice(0, RECENT));
+  $('earlier').replaceChildren(...rows.slice(RECENT));
+  $('earlier-box').hidden = rows.length <= RECENT;
 }
 
 export function renderTasks(tasks, { onTick, onRemove }) {
@@ -147,7 +176,7 @@ export function renderMembers(members) {
     ...members.map((m) => {
       const li = el('li');
       const head = el('p');
-      head.append(el('strong', m.name), el('span', `${STATES[m.state] ?? 'Here'} · Level ${m.level}`));
+      head.append(el('strong', m.name), el('span', STATES[m.state] ?? 'Here'));
       const list = el('ul');
       list.append(
         ...m.tasks.map((t) => {

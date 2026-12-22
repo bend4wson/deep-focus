@@ -36,7 +36,7 @@ test('round trip, including blind test results', () => {
   const storage = memory();
   const store = createStore(() => storage);
   const result = { condition: '16', guess: 'off', focus: 4, drifted: 1 };
-  const data = { ...defaults(), mode: 'reading', trial: { pending: '8', bag: ['off'], results: [result], ended: false } };
+  const data = { ...defaults(), activity: [{ at: 5, mode: 'focus', focusMs: 60_000, tasks: 1, friends: 2 }], mode: 'reading', trial: { pending: '8', bag: ['off'], results: [result], ended: false } };
   store.save(data);
   assert.deepEqual(store.load(), data);
 });
@@ -44,12 +44,13 @@ test('round trip, including blind test results', () => {
 test('a session survives a reload, but is not taken from a tab that still plays it', () => {
   const raw = {
     session: { status: 'playing', plannedMs: 14_400_000, breakEveryMs: 3_600_000, focusMs: 5_000_000, sinceBreakMs: 1_400_000, breaksTaken: 1, lastAt: 1 },
-    trackId: 'a', position: 93.5, queue: { played: ['b', 'a'], last: 'a' }, blind: null, earned: 2, shared: null, savedAt: 1e12, closed: true,
+    trackId: 'a', position: 93.5, queue: { played: ['b', 'a'], last: 'a' }, blind: null, startedAt: 9e11, shared: null, savedAt: 1e12, closed: true,
   };
   const back = validSnapshot(raw, 1e12 + 1000);
   assert.equal(back.session.status, 'paused');
   assert.equal(back.session.focusMs, 5_000_000);
   assert.equal(back.position, 93.5);
+  assert.equal(back.startedAt, 9e11);
   assert.deepEqual(back.queue, raw.queue);
   assert.equal(validSnapshot({ ...raw, closed: false }, 1e12 + 1000), null);
   assert.ok(validSnapshot({ ...raw, closed: false }, 1e12 + 60_000));

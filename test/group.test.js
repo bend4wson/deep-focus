@@ -36,9 +36,9 @@ test('everyone breaks together, and never just before the end', () => {
 });
 
 test('stream events build the room and remove what is deleted', () => {
-  let tree = applyEvent(null, { type: 'put', path: '/', data: { members: { a: { name: 'Ana', level: 2, state: 'here', seen: 100 } } } });
+  let tree = applyEvent(null, { type: 'put', path: '/', data: { members: { a: { name: 'Ana', state: 'here', seen: 100 } } } });
   tree = applyEvent(tree, { type: 'patch', path: '/members/a', data: { state: 'focusing', seen: 200 } });
-  tree = applyEvent(tree, { type: 'patch', path: '/', data: { 'members/b': { name: 'Bo', level: 1, state: 'here', seen: 0 } } });
+  tree = applyEvent(tree, { type: 'patch', path: '/', data: { 'members/b': { name: 'Bo', state: 'here', seen: 0 } } });
   assert.deepEqual(membersOf(tree, 200_000).map((m) => [m.name, m.state]), [['Ana', 'away'], ['Bo', 'away']]);
   assert.deepEqual(membersOf(tree, 1000).map((m) => m.state), ['focusing', 'here']);
   tree = applyEvent(tree, { type: 'put', path: '/members/a', data: null });

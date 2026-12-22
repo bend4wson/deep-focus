@@ -7,13 +7,14 @@ import { createSessionReducer, idle, planComplete, breakDue } from './session.js
 import { emptyQueue, pickNext } from './queue.js';
 import { MODES, plays } from './modes.js';
 import * as trials from './trial.js';
-import { addTask, levelOf, mayEarn, setDone } from './progress.js';
+import { addTask, setDone } from './tasks.js';
+import { credit, summary } from './activity.js';
 import { indexAt, phaseAt, playlist } from './group.js';
 import { createFriends, newRoom, roomFrom } from './friends.js';
 import { friendsConfig } from './config.js';
 import { KEY, createStore } from './store.js';
 import { validTracks } from './tracks.js';
-import { $, check, formatDuration, render, renderChosen, renderCredits, renderLevel, renderMembers, renderOpenings, renderTasks, renderTrial } from './ui.js';
+import { $, check, formatDuration, formatSpan, render, renderActivity, renderChosen, renderCredits, renderMembers, renderOpenings, renderTasks, renderTrial } from './ui.js';
 
 const HOUR = 3_600_000;
 const STILL_AFTER_MS = 4000;
@@ -36,7 +37,7 @@ let unsavedMs = 0;
 let snapshotAt = 0;
 let pickUp = null; // { track, from } after a reload, until the music starts again
 let returning = null; // the shared session we were in before a reload, until the group answers
-let earned = 0; // tasks that paid in this session
+let startedAt = 0; // when this session began, which names its entry in the activity list
 let winding = false;
 
 const engine = createEngine({
@@ -174,7 +175,7 @@ function snapshot(closed = false) {
   if (session.status === 'idle' || session.status === 'finished') return store.saveSession(null);
   const shared = live?.session ?? returning;
   store.saveSession({
-    session, queue, blind, earned, closed, savedAt: Date.now(),
+    session, queue, blind, startedAt, closed, savedAt: Date.now(),
     trackId: current?.id ?? pickUp?.id, position: pickUp?.from ?? engine.position(),
     shared: shared && { start: shared.start, seed: shared.seed },
   });
@@ -184,7 +185,7 @@ function snapshot(closed = false) {
 function restore() {
   const saved = store.loadSession(Date.now());
   if (!saved) return;
-  ({ session, queue, blind, earned } = saved);
+  ({ session, queue, blind, startedAt } = saved);
   returning = saved.shared;
   isFirst = false;
   pickUp = { id: saved.trackId, track: null, from: saved.position };
@@ -209,39 +210,42 @@ function returnTo(shared) {
 }
 
 function keepProgress() {
-  data = { ...data, progress: { ...data.progress, focusMs: data.progress.focusMs + unsavedMs } };
+  record({ focusMs: unsavedMs });
   unsavedMs = 0;
   save();
-  drawLevel();
   publish();
 }
 
-const drawLevel = () => renderLevel(levelOf(data.progress, recipe));
+function record(what) {
+  const friendsHere = live ? friends.members().filter((m) => m.uid !== friends.uid() && m.state === 'focusing').length : 0;
+  data = { ...data, activity: credit(data.activity, { at: startedAt, mode: data.mode, friends: friendsHere, ...what }) };
+  drawActivity();
+}
+
+const drawActivity = () => renderActivity(summary(data.activity, Date.now()), Date.now());
 
 function drawTasks() {
   const active = document.activeElement?.dataset?.task;
   renderTasks(data.tasks, {
     onTick(id, done) {
-      const result = setDone(data.tasks, id, done, session.status !== 'idle' && mayEarn(session.focusMs, earned, recipe));
-      if (result.earned) earned++;
-      changeTasks(result.tasks, result.earned ? 1 : 0);
+      if (session.status !== 'idle') record({ tasks: done ? 1 : -1 });
+      changeTasks(setDone(data.tasks, id, done));
     },
     onRemove: (id) => { changeTasks(data.tasks.filter((t) => t.id !== id)); $('new-task').focus(); },
   });
   if (active) document.querySelector(`[data-task="${CSS.escape(active)}"]`)?.focus();
 }
 
-function changeTasks(tasks, paid = 0) {
-  data = { ...data, tasks, progress: { ...data.progress, tasks: data.progress.tasks + paid } };
+function changeTasks(tasks) {
+  data = { ...data, tasks };
   save();
   drawTasks();
-  drawLevel();
   publish();
 }
 
 const STATE = { idle: 'here', finished: 'here', playing: 'focusing', paused: 'paused', 'on-break': 'break' };
 const profile = () => ({
-  name: data.name, level: levelOf(data.progress, recipe).level, state: STATE[session.status],
+  name: data.name, state: STATE[session.status],
   tasks: data.tasks.map(({ text, done }) => ({ text, done })),
 });
 const publish = () => { if (inRoom()) friends.publish(profile()); };
@@ -310,7 +314,7 @@ function view() {
     const t = formatDuration(s.focusMs);
     time = { text: t.text, unit: `${t.unit} focused` };
     v.askRating = Boolean(blind) && trials.canRate(s.focusMs, recipe) && data.trial.pending !== null;
-    v.message = `Session done. You are at level ${levelOf(data.progress, recipe).level}.`;
+    v.message = `Session done. ${formatSpan(summary(data.activity, Date.now()).today)} focused today.`;
     if (blind && !trials.canRate(s.focusMs, recipe)) v.message = `Session done. Under ${recipe.trialMinMinutes} focused minutes, so it is not rated.`;
     v.title = 'Session done';
   } else {
@@ -327,6 +331,7 @@ function view() {
 
 function draw() {
   render(view());
+  $('activity').hidden = !['idle', 'finished'].includes(session.status) || !$('sessions').childElementCount;
   scene.refresh();
   land?.refresh();
 }
@@ -504,11 +509,11 @@ function begin(plannedMs, breakEveryMs) {
   }
   isFirst = true;
   current = null;
+  startedAt = Date.now();
   say('');
   dispatch({
     type: 'start', at: Date.now(), plannedMs, breakEveryMs,
   });
-  earned = 0;
   if (land) drawWorld();
   applySound();
   engine.start();
@@ -787,14 +792,14 @@ function bind() {
     document.addEventListener(type, wake, { passive: true });
   }
   document.addEventListener('pointerdown', () => engine.revive());
-  document.addEventListener('visibilitychange', () => { engine.revive(); if (!document.hidden) friends.wake(); follow(); draw(); });
+  document.addEventListener('visibilitychange', () => { engine.revive(); if (!document.hidden) friends.wake(); follow(); drawActivity(); draw(); });
   window.addEventListener('pagehide', () => { if (unsavedMs) keepProgress(); snapshot(true); friends.away(); });
   window.addEventListener('hashchange', readInvite);
   // Another tab saved something: take it over, or our next save would undo it.
   window.addEventListener('storage', (event) => {
     if (event.key !== KEY) return;
     data = store.load();
-    drawLevel();
+    drawActivity();
     drawTasks();
     syncSettings();
     applySound();
@@ -849,8 +854,8 @@ async function init() {
   $('name').value = data.name;
   restore();
   readInvite();
+  drawActivity();
   draw();
-  drawLevel();
   drawTasks();
   drawWorld();
   syncSettings();

@@ -38,7 +38,6 @@ export function membersOf(tree, now) {
     .map(([uid, m]) => ({
       uid,
       name: m.name.slice(0, 24),
-      level: Number.isInteger(m.level) ? m.level : 1,
       state: now - m.seen > STALE_MS ? 'away' : String(m.state),
       tasks: Object.entries(isObject(m.tasks) ? m.tasks : {})
         .sort(([a], [b]) => (a < b ? -1 : 1))
@@ -61,7 +60,7 @@ export function sessionOf(tree, now) {
 export function createFriends({ config, onChange, onStatus, storage }) {
   let room = null;
   let tree = null;
-  let me = null; // what others see: { name, level, state, tasks }
+  let me = null; // what others see: { name, state, tasks }
   let identity = null; // { uid, token, until }
   let signingIn = null;
   let stream = null;
@@ -108,7 +107,7 @@ export function createFriends({ config, onChange, onStatus, storage }) {
   }
 
   const entry = () => ({
-    name: me.name, level: me.level, state: me.state, seen: NOW,
+    name: me.name, state: me.state, seen: NOW,
     tasks: Object.fromEntries(me.tasks.map((t, i) => [`t${String(i).padStart(2, '0')}`, { text: t.text, done: t.done }])),
   });
 

@@ -52,7 +52,7 @@
     <div id="join" class="join" hidden>
       <label class="row">Your name <input type="text" id="name" maxlength="24" autocomplete="nickname"></label>
       <label class="row" id="invite-row">Invite link, if you have one <input type="text" id="invite" autocomplete="off" spellcheck="false"></label>
-      <p class="hint">Anyone with the group's link can see your name, level, tasks and whether you are focusing. They are stored with Google Firebase in Belgium until you leave the group.</p>
+      <p class="hint">Anyone with the group's link can see your name, tasks and whether you are focusing. They are stored with Google Firebase in Belgium until you leave the group.</p>
     </div>
 
     <div id="choices" class="fades choices">
@@ -143,11 +143,6 @@
   </main>
 
   <aside aria-label="Tasks and friends">
-    <div class="level">
-      <p><strong id="level">Level 1</strong> <span id="level-left"></span></p>
-      <progress id="level-progress" max="1" value="0" aria-label="Progress to the next level"></progress>
-    </div>
-
     <h2 id="tasks-title">Your tasks</h2>
     <ul id="tasks" class="tasks" aria-labelledby="tasks-title"></ul>
     <form id="add-task" class="add">
@@ -165,6 +160,16 @@
         <button type="button" id="leave" class="bare">Leave the group</button>
       </div>
     </div>
+
+    <section id="activity" aria-labelledby="activity-title" hidden>
+      <h2 id="activity-title">Your activity</h2>
+      <p id="activity-total" class="hint"></p>
+      <ul id="sessions" class="sessions" aria-labelledby="activity-title"></ul>
+      <details id="earlier-box" hidden>
+        <summary>Earlier sessions</summary>
+        <ul id="earlier" class="sessions"></ul>
+      </details>
+    </section>
   </aside>
 
   <p class="keys fades">Space plays or pauses. N is next. F is favourite. M turns the music off or on.</p>
@@ -256,8 +261,8 @@
         <dd>They rest on one 2024 study, with authors employed by Brain.fm, where the benefit was mainly for people with more ADHD symptoms. Weak evidence. The blind test is how you find out about you.</dd>
         <dt>Pink noise</dt>
         <dd>Noise helps people with ADHD traits a little and slightly harms others. Moderate evidence, so it starts off.</dd>
-        <dt>Tasks and levels</dt>
-        <dd>Tracking progress helps people reach goals, more so when they report it to someone. Moderate evidence. You get 1 point per focused minute and 10 per finished task, up to one task every 10 minutes. There is no ranking, because rankings can put people off.</dd>
+        <dt>Tasks and activity</dt>
+        <dd>Tracking progress helps people reach goals, more so when they report it to someone. Moderate evidence. Your activity lists what you did and stays in this browser. There are no points or rankings, because rankings can put people off.</dd>
         <dt>Focusing with friends</dt>
         <dd>Company seems to help a little with simple work and can get in the way of hard problems. Nobody has tested silent online sessions of several hours properly. Weak evidence.</dd>
         <dt>Moving landscape</dt>
