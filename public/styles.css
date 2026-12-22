@@ -30,6 +30,8 @@ body {
 }
 
 #water, #land { position: fixed; inset: 0; width: 100%; height: 100%; z-index: -1; }
+#land { opacity: 0; transition: opacity 1.8s ease-in-out; }
+#land.shown { opacity: 1; }
 
 header {
   display: flex;
@@ -43,7 +45,7 @@ h1 { font-size: 1.25rem; font-weight: 600; letter-spacing: -0.01em; white-space:
 #about { border: 0; background: none; padding: 0; font: inherit; letter-spacing: inherit; color: inherit; }
 
 #welcome { display: none; margin-top: auto; padding: 24px var(--pad) 48px; max-width: 1000px; gap: 24px; border: 0; }
-#welcome h2 { font-size: clamp(2.75rem, 6.2vw, 6rem); font-weight: 300; line-height: 0.95; letter-spacing: -0.03em; max-width: 9em; text-wrap: balance; }
+#welcome h2 { font-size: clamp(3rem, 7.2vw, 6.5rem); font-weight: 300; line-height: 0.95; letter-spacing: -0.03em; max-width: 6em; text-wrap: balance; }
 #welcome .lead { font-size: 1.25rem; max-width: 30em; text-wrap: pretty; }
 #welcome ul { padding-left: 1.2em; display: flex; flex-direction: column; gap: 6px; }
 .welcoming #welcome { display: flex; }

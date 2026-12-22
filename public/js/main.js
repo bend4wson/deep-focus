@@ -176,19 +176,38 @@ const mood = {
 const scene = createScene($('water'), mood);
 let land = null;
 
-/** Built again on each start, because its arrival belongs to the first minute of a session. */
-function drawWorld() {
-  land?.destroy();
-  land = null;
-  $('land').hidden = !data.world;
-  if (data.world) land = createGrid($('land'), mood);
-  if (data.world && !land) {
-    $('land').hidden = true;
-    data = { ...data, world: false };
-    say('This device cannot draw the moving landscape.');
+const DISSOLVE_MS = 1900; // a little longer than the fade in styles.css
+let dissolving = 0;
+
+/** The landscape is built again on each start, because its arrival belongs to the first minute of a session. */
+function drawWorld(dissolve = false) {
+  clearTimeout(dissolving);
+  const box = $('land');
+  if (data.world && !(land && dissolve)) {
+    land?.destroy();
+    box.hidden = false;
+    land = createGrid(box, mood);
+    if (!land) {
+      data = { ...data, world: false };
+      say('This device cannot draw the moving landscape.');
+    }
   }
-  scene.show(!land);
-  $('world').setAttribute('aria-pressed', String(Boolean(land)));
+  const on = data.world;
+  const settle = () => {
+    scene.show(!on);
+    scene.meet(on);
+    if (on) return;
+    land?.destroy();
+    land = null;
+    box.hidden = true;
+  };
+  if (!on) scene.show(true);
+  scene.meet(Boolean(land)); // on the way back the sun waits until the landscape has gone
+  void box.offsetWidth; // a layout with the old opacity, so the fade has something to start from
+  box.classList.toggle('shown', on);
+  if (dissolve && land) dissolving = setTimeout(settle, DISSOLVE_MS);
+  else settle();
+  $('world').setAttribute('aria-pressed', String(on));
 }
 
 /** The set the current mode opens from. Reading has no fixed opening. */
@@ -925,7 +944,7 @@ function bind() {
     else dispatch({ type: 'end', at: Date.now() });
   });
   $('music').addEventListener('click', toggleMusic);
-  $('world').addEventListener('click', () => { update({ world: !data.world }); drawWorld(); });
+  $('world').addEventListener('click', () => { update({ world: !data.world }); drawWorld(true); });
   $('company').addEventListener('change', (event) => {
     update({ company: event.target.value });
     if (!grouped()) goSilent(data.room); // solo means nobody sees you; the group is kept for next time

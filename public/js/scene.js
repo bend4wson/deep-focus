@@ -12,6 +12,7 @@ export function createScene(canvas, { level, depth, pace = () => 1 }) {
   const still = matchMedia('(prefers-reduced-motion: reduce)');
   let width = 0, height = 0, frame = 0, last = 0;
   let offset = 0, time = 0, swell = 0, settled = depth(), brisk = pace();
+  let moved = 0, to = 0; // 1 is where the landscape has its sun
 
   function resize() {
     const dpr = Math.min(devicePixelRatio || 1, 2);
@@ -42,9 +43,11 @@ export function createScene(canvas, { level, depth, pace = () => 1 }) {
   function draw() {
     const narrow = width < 700;
     const corner = narrow && document.body.classList.contains('welcoming'); // clear of the words
-    const cx = width * (corner ? 0.86 : narrow ? 0.82 : 0.69);
-    const cy = corner ? 64 : height * (narrow ? 0.24 : 0.36);
-    const radius = corner ? 48 : Math.min(width * (narrow ? 0.25 : 0.135), height * (narrow ? 0.12 : 0.23));
+    // The landscape draws its own sun; this one glides to the same spot while the two dissolve into each other.
+    const there = Math.min(width * (narrow ? 0.25 : 0.135), height * 0.23);
+    const cx = width * (corner ? 0.86 : lerp(narrow ? 0.82 : 0.69, narrow ? 0.64 : 0.69, moved));
+    const cy = corner ? 64 : lerp(height * (narrow ? 0.24 : 0.36), height * (narrow ? 0.31 : 0.45) - there * lerp(0.5, -0.1, depth()), moved);
+    const radius = corner ? 48 : lerp(Math.min(width * (narrow ? 0.25 : 0.135), height * (narrow ? 0.12 : 0.23)), there, moved);
     const spacing = lerp(24, 46, settled);
     const reach = Math.hypot(Math.max(cx, width - cx), Math.max(cy, height - cy) / SQUASH);
     g.clearRect(0, 0, width, height);
@@ -89,6 +92,7 @@ export function createScene(canvas, { level, depth, pace = () => 1 }) {
     swell += (level() - swell) * (1 - Math.exp(-dt / 1.4));
     settled += (depth() - settled) * (1 - Math.exp(-dt / 4));
     brisk += (pace() - brisk) * (1 - Math.exp(-dt / 2));
+    moved += (to - moved) * (1 - Math.exp(-dt / 0.35));
     offset += lerp(8, 2.2, settled) * brisk * dt;
     draw();
   }
@@ -100,6 +104,7 @@ export function createScene(canvas, { level, depth, pace = () => 1 }) {
     if (still.matches) {
       swell = 0;
       settled = depth();
+      moved = to;
       draw();
     } else {
       last = performance.now();
@@ -114,9 +119,16 @@ export function createScene(canvas, { level, depth, pace = () => 1 }) {
 
   return {
     show(on) {
+      if (canvas.hidden === !on) return;
       canvas.hidden = !on;
+      moved = to;
       if (on) resize();
       run();
+    },
+    /** Whether the sun should be where the landscape has its own. */
+    meet(landscape) {
+      to = landscape ? 1 : 0;
+      if (still.matches) run();
     },
     /** Redraw the still composition after the depth has moved on. */
     refresh() {
