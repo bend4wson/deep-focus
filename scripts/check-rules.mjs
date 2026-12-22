@@ -59,14 +59,17 @@ expect(false, 'other data in the room', await call(ana, 'PUT', `${room}/chat`, '
 expect(false, 'other data in the database', await call(ana, 'PUT', 'other', 'x'));
 expect(true, 'cancelling your own session', await call(ana, 'DELETE', `${room}/session`));
 expect(true, 'updating only the time', await call(ana, 'PATCH', `${room}/members/${ana.uid}`, { state: 'away', seen: NOW }));
-const old = `rooms/${newRoom()}`;
-await call(ana, 'PATCH', old, { [`members/${ana.uid}`]: me(), expires: Date.now() + 5000 });
-expect(false, 'deleting a room before it expires', await call(ana, 'DELETE', old));
-await new Promise((r) => setTimeout(r, 7000));
-expect(false, 'reading an expired room', await call(ana, 'GET', old));
-expect(false, 'reviving an expired room', await call(ana, 'PATCH', old, { [`members/${ana.uid}`]: me(), expires: Date.now() + DAY }));
-expect(true, 'deleting an expired room', await call(ana, 'DELETE', old));
+expect(false, 'reading a room unseen, without joining', await call(eve, 'GET', room));
+expect(false, 'making a live room expire soon', await join(eve, { name: 'Eve' }, Date.now() + 4000));
+for (const [name, tasks] of Object.entries({ 'a long text': 'x'.repeat(1000), 'a number': 5, 'true': true })) {
+  expect(false, `${name} in place of tasks`, await call(ana, 'PUT', `${room}/members/${ana.uid}`, me({ tasks })));
+}
+expect(false, 'a hidden priority on an entry', await call(ana, 'PUT', `${room}/members/${ana.uid}`, me({ '.priority': 'x' })));
+expect(false, 'a hidden priority on a name', await call(ana, 'PUT', `${room}/members/${ana.uid}`, me({ name: { '.value': 'Ana', '.priority': 'x' } })));
+expect(true, 'a session', await call(ana, 'PUT', `${room}/session`, session(ana)));
+expect(false, 'moving only the start past the end', await call(ana, 'PUT', `${room}/session/start`, now + 7_000_000));
 expect(true, 'leaving', await call(ana, 'DELETE', `${room}/members/${ana.uid}`));
+expect(true, 'ending a session whose starter has left', await call(bo, 'DELETE', `${room}/session`));
 expect(true, 'leaving', await call(bo, 'DELETE', `${room}/members/${bo.uid}`));
 console.log(bad ? `${bad} FAILED` : 'All rules hold.');
 process.exitCode = bad ? 1 : 0;

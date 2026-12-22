@@ -41,9 +41,9 @@ export function createScene(canvas, { level, depth, pace = () => 1 }) {
 
   function draw() {
     const narrow = width < 700;
-    const cx = width * (narrow ? 0.64 : 0.69);
-    const cy = height * (narrow ? 0.25 : 0.36);
-    const radius = Math.min(width * (narrow ? 0.25 : 0.135), height * 0.23);
+    const cx = width * (narrow ? 0.82 : 0.69);
+    const cy = height * (narrow ? 0.24 : 0.36);
+    const radius = Math.min(width * (narrow ? 0.25 : 0.135), height * (narrow ? 0.12 : 0.23));
     const spacing = lerp(24, 46, settled);
     const reach = Math.hypot(Math.max(cx, width - cx), Math.max(cy, height - cy) / SQUASH);
     g.clearRect(0, 0, width, height);

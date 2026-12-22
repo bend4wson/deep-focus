@@ -312,7 +312,7 @@ export function createEngine({ recipe = defaultRecipe, getNext, onTrack, onProgr
       ramp(deck().out.gain, 1, 0.01);
       onTrack?.(track);
     }
-    deck().el.play().catch((error) => {
+    if (!deck().el.ended) deck().el.play().catch((error) => {
       // Load errors arrive as 'error' events; this is the browser refusing to autoplay.
       if (error.name === 'NotAllowedError') onInterrupted?.();
     });
@@ -380,13 +380,18 @@ export function createEngine({ recipe = defaultRecipe, getNext, onTrack, onProgr
       const left = deck().el.duration - deck().el.currentTime;
       const nearEnd = left <= recipe.windDownSeconds;
       const seconds = nearEnd ? left : recipe.windDownSeconds;
-      wanted = null;
+      if (wanted !== null) { // a skip that had not come through yet
+        wanted = null;
+        spare().el.pause();
+        spare().asked = 0;
+      }
       wind = { until: ctx.currentTime + seconds, done };
       const tail = nearEnd ? Math.min(seconds, recipe.crossfadeSeconds) : seconds;
       const now = ctx.currentTime;
       const from = fader.gain.value; // below 1 if an earlier wind-down was interrupted
       fader.gain.cancelScheduledValues(0);
       fader.gain.setValueAtTime(from, now);
+      if (from < 1 && !hushed && seconds > 3) fader.gain.linearRampToValueAtTime(1, now + 1.5); // just started, after a reload
       if (seconds > tail) fader.gain.linearRampToValueAtTime(1, now + seconds - tail);
       fader.gain.linearRampToValueAtTime(0, now + seconds);
     },

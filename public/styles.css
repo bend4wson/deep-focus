@@ -68,7 +68,11 @@ main {
 .unit { color: var(--quiet); font-size: 1.125rem; }
 .music-choice:not([hidden]) { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
 .music-choice select { max-width: min(100%, 320px); }
-#track-art { border-radius: 4px; margin-right: 12px; }
+.track.from-spotify { max-width: min(40ch, 100%); }
+.from-spotify p #track-artist { margin-left: 0; }
+.from-spotify p { min-width: 0; line-height: 1.3; }
+.from-spotify p span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#track-art { flex: none; border-radius: 4px; margin-right: 12px; }
 #on-spotify { font-size: 1rem; color: var(--quiet); margin-left: 12px; white-space: nowrap; }
 .track { display: flex; align-items: center; gap: 4px; font-size: 1.25rem; max-width: 40ch; margin-block: -10px; }
 #favourite[aria-pressed='true'] { color: var(--accent); }
@@ -287,6 +291,7 @@ body.still .fades { opacity: 0; pointer-events: none; }
 @media (max-width: 699px) {
   .row input[type='range'] { flex-basis: 170px; }
   .row select { max-width: 200px; }
+  .unit { flex-basis: 100%; } /* beside the timer it would sit on the sun */
   main { gap: 16px; }
   .choices, .choices .segmented { width: 100%; }
   .choices .segmented span { padding: 10px 6px; min-width: 0; }

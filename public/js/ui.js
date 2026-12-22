@@ -33,7 +33,10 @@ export function render(view) {
   set($('track-artist'), 'textContent', view.track?.artist ?? '');
   set($('music-choice'), 'hidden', !view.maySpotify);
   set($('playlist'), 'hidden', !view.viaSpotify);
+  set($('own-keys'), 'hidden', running ? view.spotify : view.viaSpotify);
+  set($('mode'), 'hidden', running ? view.spotify : view.viaSpotify); // the modes choose our own music
   const { art = null, url = null } = (view.spotify && view.track) || {};
+  $('track').classList.toggle('from-spotify', Boolean(view.spotify));
   set($('track-art'), 'hidden', !art);
   if (art) set($('track-art'), 'src', art);
   set($('on-spotify'), 'hidden', !url);
@@ -63,6 +66,7 @@ export function render(view) {
   $('music').classList.toggle('silent', !view.music); // the label already says what a press does
   set($('toggle-label'), 'textContent', status === 'paused' ? 'Resume' : 'Pause');
   $('toggle').classList.toggle('paused', status === 'paused');
+  if (view.breakOver) set($('skip-break'), 'hidden', true);
   set($('resume-break'), 'textContent', view.breakOver ? 'Resume' : 'Resume now');
   set($('rating'), 'hidden', !view.askRating);
   set($('again'), 'hidden', status !== 'finished' || view.askRating);

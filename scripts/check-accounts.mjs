@@ -3,6 +3,7 @@
 import { createIdentity } from '../public/js/identity.js';
 import { createAccount } from '../public/js/account.js';
 import { credit, edit } from '../public/js/activity.js';
+import { newRoom } from '../public/js/friends.js';
 
 const DATABASE = 'https://db.test';
 const real = globalThis.fetch;
@@ -111,5 +112,15 @@ await allows('a new empty start', ana.account.sync([], '', null));
 check((await bo.account.friends()).length === 0 && (await ana.call('GET', `activity/${A}`)) === null && (await bo.account.whoInvites(again.code)) === null, 'erasing leaves nothing behind');
 await ana.identity.remove();
 check(!ana.identity.signedIn(), 'the sign-in is deleted');
+// Only the owner of the database can make a room that has already expired.
+const old = `rooms/${newRoom()}`;
+const eveUid = eve.identity.uid();
+const person = { name: 'Eve', state: 'here', seen: { '.sv': 'timestamp' } };
+await real(`http://127.0.0.1:9000/${old}.json?ns=demo-focus-default-rtdb`, {
+  method: 'PUT', headers: { Authorization: 'Bearer owner' }, body: JSON.stringify({ expires: Date.now() - 1000, members: { [eveUid]: person } }),
+});
+await refuses('reading an expired room', eve.call('GET', old));
+await refuses('reviving an expired room', eve.call('PATCH', old, { [`members/${eveUid}`]: person, expires: Date.now() + 30 * 86_400_000 }));
+await allows('deleting an expired room', eve.call('DELETE', old));
 console.log(bad ? `${bad} FAILED` : 'Accounts hold.');
 process.exitCode = bad ? 1 : 0;

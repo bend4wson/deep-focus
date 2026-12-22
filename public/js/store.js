@@ -39,6 +39,7 @@ export const defaults = () => ({
   company: 'solo',
   name: '',
   room: null,
+  unleft: null, // a group we left while offline, until our entry there is gone
 });
 
 const oneOf = (value, allowed, fallback) => (allowed.includes(value) ? value : fallback);
@@ -98,6 +99,7 @@ export function validate(raw) {
     company: oneOf(raw.company, ['solo', 'group'], d.company),
     name: typeof raw.name === 'string' ? raw.name.slice(0, 24) : '',
     room: typeof raw.room === 'string' && ROOM.test(raw.room) ? raw.room : null,
+    unleft: typeof raw.unleft === 'string' && ROOM.test(raw.unleft) ? raw.unleft : null,
   };
 }
 

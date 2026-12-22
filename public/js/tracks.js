@@ -23,7 +23,8 @@ export function validTracks(list, base) {
 
 /** [[artist, tracks]] with artists and titles in alphabetical order. */
 export function byArtist(tracks) {
-  const groups = Map.groupBy(tracks, (t) => t.artist);
+  const groups = new Map(); // Map.groupBy is missing before Safari 17.4
+  for (const t of tracks) groups.set(t.artist, [...(groups.get(t.artist) ?? []), t]);
   return [...groups]
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([artist, own]) => [artist, own.toSorted((a, b) => a.title.localeCompare(b.title))]);

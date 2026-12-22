@@ -225,10 +225,28 @@ function keepFocus(was) {
   ($(successor).hidden ? $('rating').querySelector('input') : $(successor)).focus();
 }
 
+// One tab at a time owns the saved session; otherwise two tabs would play it and both count the time.
+let release = null;
+let claiming = null;
+function claim() {
+  if (release) return Promise.resolve(true);
+  return (claiming ??= new Promise((answer) => {
+    const got = (free) => { release = free; answer(true); };
+    if (!navigator.locks) return got(() => {});
+    navigator.locks.request('deep-focus:session', { ifAvailable: true }, (lock) => (lock ? new Promise(got) : answer(false))).catch(() => got(() => {}));
+  }).finally(() => { claiming = null; }));
+}
+
 /** Enough to carry on after a reload. */
 function snapshot(closed = false) {
   snapshotAt = Date.now();
-  if (session.status === 'idle' || session.status === 'finished') return store.saveSession(null);
+  if (!release) return;
+  if (session.status === 'idle' || session.status === 'finished') {
+    store.saveSession(null);
+    release();
+    release = null;
+    return;
+  }
   const shared = live?.session ?? returning;
   store.saveSession({
     session, queue, blind, startedAt, closed, spotify: engine === remote, savedAt: Date.now(),
@@ -260,9 +278,12 @@ function returnTo(shared) {
   if (same && !tracks.length) return;
   returning = null;
   pickUp = null;
+  // No sound is possible before a tap, so a break cannot end by itself here.
+  if (session.status === 'on-break') session = { ...session, status: 'paused' };
   if (!same) return dispatch({ type: 'end', at: Date.now() });
   live = { session: shared, items: playlist(shared, tracks, recipe), next: null };
   current = null;
+  publish();
   draw();
 }
 
@@ -453,12 +474,16 @@ function drawFriends() {
     : others.length ? '' : 'Nobody else is here yet. Send them the link.';
 }
 
+/** On the way back into the group from last time; nothing can start until we are in. */
+const rejoining = () => grouped() && !invited && connection === 'connecting' && !friends.joined();
+
 /** Everything the idle page needs to know about the group. */
 function groupView() {
   if (!grouped()) return { start: 'Start', mayPlan: true };
   if (!inRoom() || invited) {
     return { start: busy ? 'One moment' : invited || data.room ? 'Join the group' : 'Start a group', joining: true, mayPlan: false };
   }
+  if (rejoining()) return { start: 'One moment', waiting: true, mayPlan: false };
   const shared = friends.session();
   if (!shared) return { start: 'Start for everyone', mayPlan: true, planning: true };
   const by = friends.members().find((m) => m.uid === shared.by);
@@ -467,7 +492,7 @@ function groupView() {
   const clock = (at) => new Date(at - (friends.now() - Date.now())).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   const label = { focus: 'Focus', energy: 'Energy', reading: 'Reading and writing' }[shared.mode];
   return {
-    start: 'Join the session', mayPlan: false, mayCancel: mine, shared,
+    start: 'Join the session', mayPlan: false, mayCancel: mine || !by, shared, // nobody else can end it once the starter has left
     message: `${who} set up ${label}, ${clock(shared.start)} to ${clock(shared.end)}.`,
   };
 }
@@ -484,7 +509,7 @@ function view() {
   } else if (s.status === 'idle') {
     const { shared, ...group } = groupView();
     Object.assign(v, group);
-    v.waiting = busy || (!tracks.length && !group.joining); // the music list is still on its way
+    v.waiting = busy || group.waiting || (!tracks.length && !group.joining); // the music list is still on its way
     if (group.planning && !data.hours) data = { ...data, hours: 4 };
     if (shared) {
       const t = formatDuration(shared.end - friends.now(), Math.ceil);
@@ -611,6 +636,7 @@ function syncSettings() {
 async function start() {
   // A rating still on screen would be lost.
   if ((!tracks.length && !groupView().joining) || !$('rating').hidden || busy || live || (session.status !== 'idle' && session.status !== 'finished')) return;
+  if (rejoining()) return;
   engine = viaSpotify() ? remote : local;
   if (!grouped()) return begin(data.hours ? data.hours * HOUR : null, data.breakMinutes * 60_000);
   if (session.status === 'finished') dispatch({ type: 'reset' });
@@ -618,8 +644,9 @@ async function start() {
   engine.prime(); // while this still counts as a tap; the answer below takes a moment
   busy = true;
   draw();
+  const joining = !inRoom() || invited;
   try {
-    if (!inRoom() || invited) await joinRoom();
+    if (joining) await joinRoom();
     else {
       const from = Math.round(friends.now() + Number($('delay').value) * 60_000);
       await friends.startSession({
@@ -630,8 +657,9 @@ async function start() {
       if (shared?.by === friends.uid()) joinSession(shared);
     }
   } catch (error) {
-    say(error.status === 401 ? 'That group is no longer available. Ask for a new link or start your own.' : 'Could not reach your group. Check your connection and try again.');
-    if (error.status === 401) { invited = null; forgetInvite(); if (!inRoom()) update({ room: null }); }
+    if (error.status === 401 && !joining) say('Could not start. Someone else may have started a session at the same moment.');
+    else say(error.status === 401 ? 'That group is no longer available. Ask for a new link or start your own.' : 'Could not reach your group. Check your connection and try again.');
+    if (error.status === 401 && joining) { invited = null; forgetInvite(); if (!inRoom()) update({ room: null }); }
   }
   busy = false;
   draw();
@@ -648,15 +676,33 @@ async function joinRoom() {
   const pasted = typed && roomFrom(typed);
   if (typed && !pasted) return say('That does not look like an invite link.');
   const room = pasted || invited || data.room || newRoom();
-  if (inRoom() && room !== data.room) await friends.leave();
   update({ name });
-  await friends.join(room, profile());
+  if (!(await friends.join(room, profile()))) return;
   update({ room });
   invited = null;
   forgetInvite();
   $('invite').value = '';
   say('');
   drawFriends();
+}
+
+/** Nobody in the group sees us from here on, also when a join is still under way. */
+async function goSilent(room) {
+  connection = null;
+  try {
+    await friends.leave();
+    return true;
+  } catch {
+    update({ unleft: room });
+    return false;
+  }
+}
+
+async function finishLeaving() {
+  const room = data.unleft;
+  if (!room) return;
+  if (!(grouped() && data.room === room)) await friends.remove(room).catch((error) => { if (error.status !== 401) throw error; });
+  update({ unleft: null });
 }
 
 function joinSession(shared) {
@@ -701,7 +747,9 @@ function begin(plannedMs, breakEveryMs) {
   }
   isFirst = true;
   current = null;
+  pickUp = null;
   startedAt = Date.now();
+  claim().then(() => snapshot());
   say('');
   dispatch({
     type: 'start', at: Date.now(), plannedMs, breakEveryMs,
@@ -730,6 +778,7 @@ function resume() {
 }
 
 function toggle() {
+  if (returning) { say(''); return connect(); }
   if (session.status === 'playing') pause();
   else if (session.status === 'paused') resume();
   else if (session.status === 'on-break') { if (!live) endBreak('end-break'); }
@@ -750,13 +799,21 @@ function endBreak(type) {
 
 function next() {
   if (live || (session.status !== 'playing' && session.status !== 'paused')) return;
-  winding = false;
+  if (winding) return say('This track is already fading out.');
   if (pickUp) {
     pickUp = null;
     current = null;
     return resume();
   }
   engine.next();
+}
+
+/** The track no longer suits the settings. After a reload nothing has loaded yet, so forgetting the place is enough. */
+function replaceTrack() {
+  if (!pickUp) return next();
+  pickUp = null;
+  current = null;
+  draw();
 }
 
 function toggleFavourite() {
@@ -770,14 +827,14 @@ function toggleFavourite() {
 }
 
 function toggleMusic() {
-  if (engine === remote && running()) return; // pause it instead
+  if (!running() || engine === remote) return; // Spotify can only be paused
   update({ music: !data.music });
   applySound();
   draw();
 }
 
 function dropPreload() {
-  if (engine.forgetNext()) queue = beforePick;
+  if (!live && engine.forgetNext()) queue = beforePick;
 }
 
 function wake() {
@@ -803,10 +860,7 @@ function bind() {
   $('world').addEventListener('click', () => { update({ world: !data.world }); drawWorld(); });
   $('company').addEventListener('change', (event) => {
     update({ company: event.target.value });
-    if (!grouped() && inRoom()) { // solo means nobody sees you; the group is kept for next time
-      connection = null;
-      friends.leave().catch(() => {});
-    }
+    if (!grouped()) goSilent(data.room); // solo means nobody sees you; the group is kept for next time
     connect();
     drawFriends();
     draw();
@@ -835,13 +889,9 @@ function bind() {
   $('leave').addEventListener('click', async () => {
     if (!confirm('Leave this group? Your name and tasks are removed from it.')) return;
     leaveSession();
-    try {
-      await friends.leave();
-    } catch {
-      say('You left, but your entry could not be removed because the connection failed. It disappears when the group expires.');
-    }
-    connection = null;
+    const { room } = data;
     update({ room: null });
+    if (!(await goSilent(room))) say('You left, but your entry is still there because the connection failed. It is removed the next time this page is open and online.');
     drawFriends();
     draw();
   });
@@ -941,15 +991,17 @@ function bind() {
   $('retry').addEventListener('click', () => {
     if (!tracks.length) return location.reload();
     say('');
+    if (session.status !== 'playing' && session.status !== 'paused') return;
     dispatch({ type: 'resume', at: Date.now() });
     engine.start();
   });
   $('block').addEventListener('click', () => {
     if (!current) return;
     const { id, title } = current;
-    update({ blocked: [...new Set([...data.blocked, id])], favourites: data.favourites.filter((other) => other !== id) });
+    const favourites = data.favourites.filter((other) => other !== id);
+    update({ blocked: [...new Set([...data.blocked, id])], favourites, onlyFavourites: data.onlyFavourites && favourites.length > 0 });
     dropPreload();
-    next();
+    replaceTrack();
     say(`${title} will not play again. You can undo that in settings.`);
   });
 
@@ -957,7 +1009,7 @@ function bind() {
     update({ mode: event.target.value });
     applySound();
     dropPreload();
-    if (engine === local && current && !data.onlyFavourites && !plays(data.mode, current)) next();
+    if (engine === local && current && !data.onlyFavourites && !plays(data.mode, current)) replaceTrack();
     draw();
   });
   $('hours').addEventListener('change', (event) => {
@@ -972,6 +1024,7 @@ function bind() {
       $('pulses-hint').textContent = 'The blind test starts with your next session.';
     }
     applySound();
+    draw();
   });
   $('depth').addEventListener('input', (event) => { update({ depth: Number(event.target.value) }); applySound(); });
   $('noise').addEventListener('change', (event) => { update({ noise: event.target.checked }); applySound(); });
@@ -987,7 +1040,7 @@ function bind() {
     update({ onlyFavourites: event.target.checked });
     dropPreload();
     const fits = data.onlyFavourites ? data.favourites.includes(current?.id) : plays(data.mode, current ?? {});
-    if (engine === local && current && !fits) next();
+    if (engine === local && current && !fits) replaceTrack();
   });
 
   const openSettings = (section) => {
@@ -1071,13 +1124,15 @@ function bind() {
     document.addEventListener(type, wake, { passive: true });
   }
   document.addEventListener('pointerdown', () => engine.revive());
-  document.addEventListener('visibilitychange', () => { engine.revive(); if (!document.hidden) friends.wake(); follow(); drawActivity(); draw(); if (!document.hidden) { syncSoon(); loadPeople(); } });
+  document.addEventListener('visibilitychange', () => { engine.revive(); if (document.hidden && unsavedMs) keepProgress(); if (!document.hidden) friends.wake(); follow(); drawActivity(); draw(); if (!document.hidden) { syncSoon(); loadPeople(); finishLeaving().catch(() => {}); } });
   window.addEventListener('pagehide', () => { if (unsavedMs) keepProgress(); snapshot(true); friends.away(); });
   window.addEventListener('hashchange', () => { readInvite(); if (codeFrom(location.hash)) readFriendLink(); });
   // Another tab saved something: take it over, or our next save would undo it.
   window.addEventListener('storage', (event) => {
     if (event.key !== KEY) return;
+    const { room } = data;
     data = store.load();
+    if (!grouped() || data.room !== room) goSilent(room).then(connect); // another tab went solo or changed group
     drawActivity();
     drawTasks();
     syncSettings();
@@ -1114,11 +1169,13 @@ function readInvite() {
 async function connect() {
   if (!grouped() || !data.room || !data.name || invited || inRoom()) return;
   connection = 'connecting';
+  draw();
   try {
     await friends.join(data.room, profile());
   } catch (error) {
     connection = null;
     if (error.status === 401) {
+      if (returning) { returning = null; dispatch({ type: 'end', at: Date.now() }); }
       update({ room: null });
       say('Your last group has expired. Start a new one when you like.');
     } else say('Could not reach your group. Press the button to try again.');
@@ -1129,9 +1186,13 @@ async function connect() {
 
 async function init() {
   bind();
-  document.body.inert = false; // until now a click on Add would have submitted the form and stalled the page
   $('name').value = data.name;
-  restore();
+  if (store.loadSession(Date.now())) {
+    // The page before a reload may take a moment to let go.
+    for (let i = 0; i < 4 && !(await claim()); i++) await new Promise((done) => setTimeout(done, 150));
+    if (release) restore();
+  }
+  document.body.inert = false; // until now a click on Add would have submitted the form and stalled the page
   readInvite();
   drawActivity();
   drawAccount();
@@ -1140,6 +1201,7 @@ async function init() {
   drawWorld();
   syncSettings();
   drawSpotify();
+  finishLeaving().catch(() => {}); // tried again the next time the page is shown
   const code = spotifyReturn(location.search);
   if (code) {
     history.replaceState(null, '', location.pathname);

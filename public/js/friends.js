@@ -59,6 +59,7 @@ export function sessionOf(tree, now) {
  */
 export function createFriends({ config, identity, onChange, onStatus }) {
   let room = null;
+  let wanted = null; // differs from room while a join is under way; whoever leaves meanwhile must not end up in the group
   let tree = null;
   let me = null; // what others see: { name, state, tasks }
   let stream = null;
@@ -76,16 +77,20 @@ export function createFriends({ config, identity, onChange, onStatus }) {
     tasks: Object.fromEntries(me.tasks.map((t, i) => [`t${String(i).padStart(2, '0')}`, { text: t.text, done: t.done }])),
   });
 
+  const remove = async (id) => { const { uid } = await identity.auth(); await call('DELETE', `${id}/members/${uid}`); };
+
   async function send() {
-    if (!room) return;
+    const id = room;
+    if (!id) return;
     clearTimeout(sendTimer);
     sendTimer = 0;
     sentAt = Date.now();
     try {
       const before = Date.now();
       const { uid } = await identity.auth();
-      if (!room) return;
-      const { seen } = await call('PUT', `${room}/members/${uid}`, entry());
+      if (room !== id) return;
+      const { seen } = await call('PUT', `${id}/members/${uid}`, entry());
+      if (room !== id && wanted !== id) return void remove(id).catch(() => {}); // left while this was on its way
       if (Number.isFinite(seen)) offset = seen - (before + Date.now()) / 2;
     } catch { /* the next beat tries again */ }
   }
@@ -93,10 +98,11 @@ export function createFriends({ config, identity, onChange, onStatus }) {
   async function open() {
     clearTimeout(retryTimer);
     stream?.close();
-    const wanted = room;
+    const id = room;
     try {
       const { token } = await identity.auth();
-      if (room !== wanted || !room) return;
+      if (room !== id || !id) return;
+      stream?.close();
       stream = new EventSource(`${config.database}/rooms/${room}.json?auth=${token}`);
     } catch {
       return again();
@@ -136,21 +142,36 @@ export function createFriends({ config, identity, onChange, onStatus }) {
     now,
     beat,
     uid: identity.uid,
+    joined: () => room !== null,
     members: () => membersOf(tree, now()),
     session: () => sessionOf(tree, now()),
-    /** Throws with status 401 when the group has expired. */
+    /** False when the person left again before it was done. Throws with status 401 when the group has expired. */
     async join(id, profile) {
-      const { uid } = await identity.auth();
+      wanted = id;
       me = profile;
-      // Both or neither: a room without an expiry date cannot be read or written.
-      await call('PATCH', id, { [`members/${uid}`]: entry(), expires: Date.now() + 30 * DAY });
+      try {
+        const { uid } = await identity.auth();
+        if (wanted !== id) return false;
+        // Both or neither: a room without an expiry date cannot be read or written.
+        await call('PATCH', id, { [`members/${uid}`]: entry(), expires: Date.now() + 30 * DAY });
+      } catch (error) {
+        if (wanted === id) wanted = room;
+        throw error;
+      }
+      if (wanted !== id) {
+        await remove(id);
+        return false;
+      }
+      if (room && room !== id) remove(room).catch(() => {});
       room = id;
       tree = null;
       sentAt = Date.now();
       onStatus('connecting');
       await send(); // its answer carries the server's time
       await open();
+      return room === id;
     },
+    remove,
     /** Tell the others about a change. Small changes close together go out as one. */
     publish(profile) {
       if (!room || JSON.stringify(profile) === JSON.stringify(me)) return;
@@ -176,14 +197,14 @@ export function createFriends({ config, identity, onChange, onStatus }) {
     async leave() {
       const id = room;
       room = null;
+      wanted = null;
       tree = null;
       clearTimeout(sendTimer);
       sendTimer = 0;
       clearTimeout(retryTimer);
       stream?.close();
       stream = null;
-      const { uid } = await identity.auth();
-      if (id) await call('DELETE', `${id}/members/${uid}`);
+      if (id) await remove(id);
     },
   };
 }
