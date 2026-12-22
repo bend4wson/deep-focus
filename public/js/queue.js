@@ -1,20 +1,19 @@
 // Pure track picker. A queue is { played: id[] (oldest first), last: id|null }.
 import { recipe } from './recipe.js';
+import { MODES, plays } from './modes.js';
 
 export const emptyQueue = Object.freeze({ played: [], last: null });
 
 export function pickNext(queue, tracks, options, rng, rules = recipe) {
-  const { mode, focusSeconds = 0, openingId = null, isFirst = false, blocked = [] } = options;
+  const { mode, focusSeconds = 0, openingId = null, isFirst = false, blocked = [], favourites = [] } = options;
 
-  const wanted = tracks.filter((t) =>
-    mode === 'reading' ? t.set === 'quiet' : t.set === 'flow' || focusSeconds >= rules.quietAfterSeconds,
-  );
+  const wanted = tracks.filter((t) => plays(mode, t, focusSeconds, rules));
   const base = wanted.length ? wanted : tracks;
   const unblocked = base.filter((t) => !blocked.includes(t.id));
   const pool = unblocked.length ? unblocked : base;
   if (!pool.length) return { track: null, queue };
 
-  if (isFirst && mode === 'focus') {
+  if (isFirst && MODES[mode].opening) {
     const opening = pool.find((t) => t.id === openingId);
     if (opening) return take(queue.played, opening);
   }
@@ -36,7 +35,10 @@ export function pickNext(queue, tracks, options, rng, rules = recipe) {
   const otherArtist = candidates.filter((t) => t.artist !== previous?.artist);
   const choices = otherArtist.length ? otherArtist : candidates;
 
-  const weights = choices.map((t) => (previous ? 1 / (1 + ((t.bpm - previous.bpm) / rules.bpmStepScale) ** 2) : 1));
+  const weights = choices.map((t) => {
+    const step = previous ? 1 / (1 + ((t.bpm - previous.bpm) / rules.bpmStepScale) ** 2) : 1;
+    return favourites.includes(t.id) ? step * rules.favouriteWeight : step;
+  });
   let roll = rng() * weights.reduce((a, b) => a + b, 0);
   const index = weights.findIndex((w) => (roll -= w) < 0);
   return take(played, choices[index < 0 ? choices.length - 1 : index]);

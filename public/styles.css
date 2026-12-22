@@ -63,7 +63,9 @@ main {
   font-optical-sizing: auto;
 }
 .unit { color: var(--quiet); font-size: 1.125rem; }
-.track { font-size: 1.25rem; max-width: 40ch; }
+.track { display: flex; align-items: center; gap: 4px; font-size: 1.25rem; max-width: 40ch; margin-block: -10px; }
+#favourite[aria-pressed='true'] { color: var(--accent); }
+#favourite[aria-pressed='true'] path { fill: currentColor; }
 #track-artist { color: var(--quiet); margin-left: 0.4em; }
 
 progress { appearance: none; width: min(420px, 100%); height: 3px; border: 0; background: var(--raised); border-radius: 2px; overflow: hidden; }
@@ -190,9 +192,9 @@ dt { font-weight: 600; margin-top: 16px; }
 dd { color: var(--quiet); }
 a { color: var(--ink); text-underline-offset: 3px; }
 .list { list-style: none; display: flex; flex-direction: column; gap: 12px; }
-#blocked { max-height: 18rem; overflow-y: auto; padding-right: 4px; }
+#blocked, #favourites { max-height: 18rem; overflow-y: auto; padding-right: 4px; }
 h4 { font-size: 1rem; font-weight: 600; margin: 8px 0; }
-#blocked li { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+#blocked li, #favourites li { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 #credits li span { display: block; color: var(--quiet); }
 #credits a { margin-right: 16px; }
 #trial-results { display: flex; flex-direction: column; gap: 12px; }

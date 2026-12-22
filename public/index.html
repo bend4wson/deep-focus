@@ -8,6 +8,8 @@
   <meta name="robots" content="noindex">
   <title>Deep focus</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/180.png">
+  <link rel="manifest" href="manifest.webmanifest">
   <link rel="preload" href="fonts/bricolage-grotesque.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="styles.css">
   <script type="module" src="js/main.js"></script>
@@ -25,13 +27,19 @@
   <main>
     <p id="state" class="state" role="status"></p>
     <p class="figure"><span id="figure">4:00</span> <span id="unit" class="unit">hours</span></p>
-    <p id="track" class="track" hidden><span id="track-title"></span> <span id="track-artist"></span></p>
+    <div id="track" class="track" hidden>
+      <p><span id="track-title"></span> <span id="track-artist"></span></p>
+      <button type="button" id="favourite" class="round bare fades" aria-label="Favourite" aria-pressed="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19.5C6.5 15.6 4 12.8 4 9.6A4.1 4.1 0 0 1 8.1 5.5c1.6 0 3 .8 3.9 2.2.9-1.4 2.3-2.2 3.9-2.2A4.1 4.1 0 0 1 20 9.6c0 3.2-2.5 6-8 9.9z"/></svg>
+      </button>
+    </div>
     <progress id="progress" max="1" value="0" aria-label="Session progress" hidden></progress>
 
     <div id="choices" class="fades choices">
       <fieldset class="segmented" id="mode">
         <legend class="sr">Mode</legend>
         <label><input type="radio" name="mode" value="focus"><span>Focus</span></label>
+        <label><input type="radio" name="mode" value="energy"><span>Energy</span></label>
         <label><input type="radio" name="mode" value="reading"><span>Reading and writing</span></label>
       </fieldset>
       <fieldset class="segmented" id="hours">
@@ -102,7 +110,7 @@
     <p class="note"><span id="note" role="status"></span> <button type="button" id="retry" hidden>Try again</button></p>
   </main>
 
-  <p class="keys fades">Space plays or pauses. N is next. M mutes.</p>
+  <p class="keys fades">Space plays or pauses. N is next. F is favourite. M mutes.</p>
 
   <dialog id="settings" aria-labelledby="settings-title">
     <div class="sheet-head">
@@ -139,8 +147,16 @@
           <option value="90">Every 90 minutes</option>
         </select>
       </label>
-      <label class="row">Opening track <select id="opening"></select></label>
-      <p class="hint">The same opening every time, on purpose: a familiar start is a cue to begin.</p>
+      <div id="opening-choice">
+        <label class="row">Opening track <select id="opening"></select></label>
+        <p class="hint">The same opening every time, on purpose: a familiar start is a cue to begin. Focus and Energy each keep their own.</p>
+      </div>
+    </section>
+
+    <section id="favourites-section" hidden>
+      <h3>Favourites</h3>
+      <p class="hint">These come up sooner in a session.</p>
+      <ul id="favourites" class="list"></ul>
     </section>
 
     <section id="blocked-section" hidden>
@@ -174,6 +190,8 @@
         <dd>Lyrics hurt reading and memory. The evidence is strong.</dd>
         <dt>Steady, familiar instrumentals</dt>
         <dd>Music you like with a steady feel raises alertness and reduced mind-wandering in student samples. Moderate evidence.</dd>
+        <dt>Energy</dt>
+        <dd>Faster music for hands-on or routine work. In one small study, fast and loud music hurt reading comprehension, so switch modes to read. Weak evidence.</dd>
         <dt>Breaks</dt>
         <dd>Short breaks reduce fatigue. Moderate evidence, though no interval is proven best.</dd>
         <dt>Pulses</dt>
@@ -192,6 +210,7 @@
       <dl>
         <dt>Space</dt><dd>Start, pause or resume</dd>
         <dt>N</dt><dd>Next track</dd>
+        <dt>F</dt><dd>Favourite this track, or undo it</dd>
         <dt>M</dt><dd>Mute or unmute</dd>
         <dt>Escape</dt><dd>Close this panel</dd>
       </dl>

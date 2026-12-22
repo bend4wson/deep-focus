@@ -4,10 +4,11 @@ import { createEngine } from './engine.js';
 import { createScene } from './scene.js';
 import { createSessionReducer, idle, planComplete, breakDue } from './session.js';
 import { emptyQueue, pickNext } from './queue.js';
+import { MODES, plays } from './modes.js';
 import * as trials from './trial.js';
-import { createStore } from './store.js';
+import { KEY, createStore } from './store.js';
 import { validTracks } from './tracks.js';
-import { $, check, formatDuration, render, renderBlocked, renderTracks, renderTrial } from './ui.js';
+import { $, check, formatDuration, render, renderChosen, renderCredits, renderOpenings, renderTrial } from './ui.js';
 
 const HOUR = 3_600_000;
 const STILL_AFTER_MS = 4000;
@@ -30,7 +31,7 @@ const engine = createEngine({
   getNext() {
     beforePick = queue;
     const options = {
-      mode: data.mode, blocked: data.blocked, isFirst,
+      mode: data.mode, blocked: data.blocked, favourites: data.favourites, isFirst,
       openingId: openingId(), focusSeconds: (session.focusMs ?? 0) / 1000,
     };
     const picked = pickNext(queue, tracks, options, Math.random, recipe);
@@ -40,8 +41,9 @@ const engine = createEngine({
   },
   onTrack(track) {
     current = track;
+    if (!$('retry').hidden) say('');
     if ('mediaSession' in navigator) {
-      navigator.mediaSession.metadata = new MediaMetadata({ title: track.title, artist: track.artist, album: track.album });
+      navigator.mediaSession.metadata = new MediaMetadata({ title: track.title, artist: track.artist, album: track.album, artwork: [{ src: 'icons/512.png', sizes: '512x512', type: 'image/png' }] });
     }
     draw();
   },
@@ -55,8 +57,7 @@ const engine = createEngine({
     });
   },
   onFail() {
-    dispatch({ type: 'pause', at: Date.now() });
-    say('The music would not load. Check your connection.', true);
+    if ($('retry').hidden) say('The music stopped loading. It carries on by itself once the connection is back.', true);
   },
   onInterrupted: () => pause(),
 });
@@ -64,10 +65,12 @@ const engine = createEngine({
 const scene = createScene($('water'), {
   level: () => engine.level(),
   depth: () => Math.min(1, (session.focusMs ?? 0) / (recipe.settleMinutes * 60_000)),
+  pace: () => MODES[data.mode].pace,
 });
 
-const openingId = () =>
-  (tracks.find((t) => t.id === data.openingId && t.set === 'flow') ?? tracks.find((t) => t.set === 'flow'))?.id;
+/** The set the current mode opens from. Reading has no fixed opening. */
+const openers = () => tracks.filter((t) => t.set === MODES[data.mode].opening);
+const openingId = () => (openers().find((t) => t.id === data.openings[data.mode]) ?? openers()[0])?.id;
 
 function dispatch(event) {
   const before = session.status;
@@ -96,7 +99,7 @@ function keepFocus(was) {
 
 function view() {
   const s = session;
-  const v = { status: s.status, message: '', track: current, progress: null, askRating: false, breakOver: false };
+  const v = { status: s.status, message: '', track: current, favourite: data.favourites.includes(current?.id), progress: null, askRating: false, breakOver: false };
   let time;
   if (s.status === 'idle') {
     time = { text: `${data.hours}:00`, unit: data.hours === 1 ? 'hour' : 'hours' };
@@ -154,14 +157,14 @@ function pulseTarget() {
   if (blind) return data.trial.pending === 'off' ? null : Number(data.trial.pending);
   const choice = data.pulses[data.mode];
   // 'blind' chosen mid-session waits for the next one; until then use the mode's default.
-  const on = choice === 'on' || (choice === 'blind' && data.mode === 'focus');
+  const on = choice === 'on' || (choice === 'blind' && MODES[data.mode].pulses === 'on');
   return on ? recipe.pulseTargetHz : null;
 }
 
 function applySound() {
   engine.set({
     volume: muted ? 0 : data.volume,
-    quieterDb: data.mode === 'reading' ? recipe.readingQuieterDb : 0,
+    quieterDb: MODES[data.mode].quieterDb,
     noise: data.noise,
     noiseBelowDb: data.noiseBelowDb,
     depth: blind ? blind.depth : data.depth,
@@ -174,7 +177,7 @@ function syncSettings() {
   check('mode', data.mode);
   check('hours', data.hours);
   check('pulses', data.pulses[data.mode]);
-  $('pulses-legend').textContent = data.mode === 'reading' ? 'Pulses while reading and writing' : 'Pulses';
+  $('pulses-legend').textContent = { focus: 'Pulses in Focus', energy: 'Pulses in Energy', reading: 'Pulses while reading and writing' }[data.mode];
   const revealed = trials.isRevealed(data.trial, recipe);
   document.querySelector('input[name="pulses"][value="blind"]').disabled = revealed;
   $('pulses-hint').textContent =
@@ -188,11 +191,16 @@ function syncSettings() {
   $('noise-level').disabled = !data.noise;
   $('volume').value = data.volume;
   $('breaks').value = data.breakMinutes;
+  $('opening-choice').hidden = !openers().length;
+  renderOpenings(openers());
   $('opening').value = openingId() ?? '';
-  renderBlocked(tracks.filter((t) => data.blocked.includes(t.id)), (id) => {
-    update({ blocked: data.blocked.filter((other) => other !== id) });
-    $('close-settings').focus();
-  });
+  for (const [list, action] of [['favourites', 'Remove'], ['blocked', 'Play again']]) {
+    renderChosen(list, tracks.filter((t) => data[list].includes(t.id)), action, (id) => {
+      update({ [list]: data[list].filter((other) => other !== id) });
+      draw();
+      $('close-settings').focus();
+    });
+  }
   renderTrial(trials.progress(data.trial, recipe), trials.results(data.trial, recipe));
   $('end-trial').hidden = revealed || !data.trial.results.length;
   $('export').hidden = !revealed;
@@ -252,6 +260,15 @@ function next() {
   engine.next();
 }
 
+function toggleFavourite() {
+  if (!current || (session.status !== 'playing' && session.status !== 'paused')) return;
+  const { id, title } = current;
+  const had = data.favourites.includes(id);
+  update({ favourites: had ? data.favourites.filter((other) => other !== id) : [...data.favourites, id] });
+  say(had ? `${title} is no longer a favourite.` : `${title} is a favourite. It will come up sooner.`);
+  draw();
+}
+
 function dropPreload() {
   if (engine.forgetNext()) queue = beforePick;
 }
@@ -269,6 +286,7 @@ function bind() {
   $('start').addEventListener('click', start);
   $('toggle').addEventListener('click', toggle);
   $('next').addEventListener('click', next);
+  $('favourite').addEventListener('click', toggleFavourite);
   $('end').addEventListener('click', () => dispatch({ type: 'end', at: Date.now() }));
   $('resume-break').addEventListener('click', () => endBreak('end-break'));
   $('skip-break').addEventListener('click', () => endBreak('skip-break'));
@@ -279,6 +297,7 @@ function bind() {
     dispatch({ type: 'reset' });
   });
   $('retry').addEventListener('click', () => {
+    if (!tracks.length) return location.reload();
     say('');
     dispatch({ type: 'resume', at: Date.now() });
     engine.start();
@@ -286,7 +305,7 @@ function bind() {
   $('block').addEventListener('click', () => {
     if (!current) return;
     const { id, title } = current;
-    update({ blocked: [...new Set([...data.blocked, id])] });
+    update({ blocked: [...new Set([...data.blocked, id])], favourites: data.favourites.filter((other) => other !== id) });
     dropPreload();
     next();
     say(`${title} will not play again. You can undo that in settings.`);
@@ -296,7 +315,7 @@ function bind() {
     update({ mode: event.target.value });
     applySound();
     dropPreload();
-    if (data.mode === 'reading' && current && current.set !== 'quiet') next();
+    if (current && !plays(data.mode, current)) next();
     draw();
   });
   $('hours').addEventListener('change', (event) => {
@@ -304,8 +323,9 @@ function bind() {
     draw();
   });
   $('pulses').addEventListener('change', (event) => {
+    const trial = blind ? trials.unblind(data.trial, Math.random) : data.trial;
     blind = null; // a change mid-session spoils the rating
-    update({ pulses: { ...data.pulses, [data.mode]: event.target.value } });
+    update({ trial, pulses: { ...data.pulses, [data.mode]: event.target.value } });
     if (event.target.value === 'blind' && session.status !== 'idle' && session.status !== 'finished') {
       $('pulses-hint').textContent = 'The blind test starts with your next session.';
     }
@@ -319,7 +339,7 @@ function bind() {
     update({ breakMinutes: Number(event.target.value) });
     dispatch({ type: 'configure', breakEveryMs: data.breakMinutes * 60_000 });
   });
-  $('opening').addEventListener('change', (event) => update({ openingId: event.target.value }));
+  $('opening').addEventListener('change', (event) => update({ openings: { ...data.openings, [data.mode]: event.target.value } }));
 
   $('open-settings').addEventListener('click', () => {
     syncSettings();
@@ -387,6 +407,7 @@ function bind() {
     if (event.target.closest?.('button, input, select, textarea, summary, a, [contenteditable]')) return;
     if (event.code === 'Space') { event.preventDefault(); toggle(); }
     else if (event.key.toLowerCase() === 'n') next();
+    else if (event.key.toLowerCase() === 'f') toggleFavourite();
     else if (event.key.toLowerCase() === 'm') {
       muted = !muted;
       applySound();
@@ -403,6 +424,14 @@ function bind() {
   }
   document.addEventListener('pointerdown', () => engine.revive());
   document.addEventListener('visibilitychange', () => { engine.revive(); draw(); });
+  // Another tab saved something: take it over, or our next save would undo it.
+  window.addEventListener('storage', (event) => {
+    if (event.key !== KEY) return;
+    data = store.load();
+    syncSettings();
+    applySound();
+    draw();
+  });
   // The break countdown needs a clock of its own; focus time does not (it follows the audio).
   setInterval(() => { if (session.status === 'on-break') draw(); }, 1000);
 
@@ -421,10 +450,10 @@ async function init() {
     const response = await fetch('tracks.json');
     if (!response.ok) throw new Error(response.statusText);
     tracks = validTracks(await response.json(), document.baseURI);
-    renderTracks(tracks);
+    renderCredits(tracks);
     syncSettings();
   } catch {
-    say('The track list would not load. Reload the page to try again.');
+    say('The track list would not load.', true);
   }
 }
 

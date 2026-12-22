@@ -28,6 +28,8 @@ export function render(view) {
   set($('track'), 'hidden', !running || !view.track);
   set($('track-title'), 'textContent', view.track?.title ?? '');
   set($('track-artist'), 'textContent', view.track?.artist ?? '');
+  const loved = view.favourite ? 'true' : 'false';
+  if ($('favourite').getAttribute('aria-pressed') !== loved) $('favourite').setAttribute('aria-pressed', loved);
   set($('progress'), 'hidden', view.progress === null);
   set($('progress'), 'value', view.progress ?? 0);
   set($('choices'), 'hidden', !(running || status === 'idle'));
@@ -56,14 +58,17 @@ function el(tag, text, props = {}) {
 const link = (text, href) =>
   /^https?:\/\//.test(href) ? el('a', text, { href, rel: 'noreferrer', target: '_blank' }) : el('span', text);
 
-export function renderTracks(tracks) {
+export function renderOpenings(tracks) {
   $('opening').replaceChildren(
-    ...byArtist(tracks.filter((t) => t.set === 'flow')).map(([artist, own]) => {
+    ...byArtist(tracks).map(([artist, own]) => {
       const group = el('optgroup', '', { label: artist });
       group.append(...own.map((t) => el('option', t.title, { value: t.id })));
       return group;
     }),
   );
+}
+
+export function renderCredits(tracks) {
   $('credits').replaceChildren(
     ...byArtist(tracks).map(([artist, own]) => {
       const list = el('ul', '', { className: 'list' });
@@ -83,14 +88,15 @@ export function renderTracks(tracks) {
   );
 }
 
-export function renderBlocked(tracks, onRestore) {
-  $('blocked-section').hidden = !tracks.length;
-  $('blocked').replaceChildren(
+/** A list of chosen tracks with one button each. id names the list; its section is `${id}-section`. */
+export function renderChosen(id, tracks, action, onPress) {
+  $(`${id}-section`).hidden = !tracks.length;
+  $(id).replaceChildren(
     ...tracks.map((t) => {
       const li = el('li', `${t.title}, ${t.artist}`);
-      const button = el('button', 'Play again', { type: 'button' });
-      button.setAttribute('aria-label', `Play ${t.title} again`);
-      button.addEventListener('click', () => onRestore(t.id));
+      const button = el('button', action, { type: 'button' });
+      button.setAttribute('aria-label', `${action}: ${t.title}`);
+      button.addEventListener('click', () => onPress(t.id));
       li.append(button);
       return li;
     }),

@@ -7,11 +7,11 @@ const INK = '#edf3e8';
 const LIGHT = '#f4b73f';
 const lerp = (a, b, t) => a + (b - a) * t;
 
-export function createScene(canvas, { level, depth }) {
+export function createScene(canvas, { level, depth, pace = () => 1 }) {
   const g = canvas.getContext('2d');
   const still = matchMedia('(prefers-reduced-motion: reduce)');
   let width = 0, height = 0, frame = 0, last = 0;
-  let offset = 0, time = 0, swell = 0, settled = depth();
+  let offset = 0, time = 0, swell = 0, settled = depth(), brisk = pace();
 
   function resize() {
     const dpr = Math.min(devicePixelRatio || 1, 2);
@@ -87,7 +87,8 @@ export function createScene(canvas, { level, depth }) {
     // Both eased over more than a second, so nothing can flicker or pulse.
     swell += (level() - swell) * (1 - Math.exp(-dt / 1.4));
     settled += (depth() - settled) * (1 - Math.exp(-dt / 4));
-    offset += lerp(8, 2.2, settled) * dt;
+    brisk += (pace() - brisk) * (1 - Math.exp(-dt / 2));
+    offset += lerp(8, 2.2, settled) * brisk * dt;
     draw();
   }
 

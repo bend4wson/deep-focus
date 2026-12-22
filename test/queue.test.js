@@ -69,6 +69,31 @@ test('quiet tracks wait about ten minutes in focus mode, and reading mode plays 
   }
 });
 
+test('energy mode opens with its chosen track and plays only energetic ones, which stay out of the other modes', () => {
+  const energy = make(9, 'energy');
+  const all = [...tracks, ...energy];
+  const played = play(8 * 3600, { mode: 'energy', openingId: energy[4].id }, 2, all);
+  assert.equal(played[0].id, energy[4].id);
+  assert.ok(played.every((t) => t.set === 'energy'));
+  for (const mode of ['focus', 'reading']) assert.ok(play(8 * 3600, { mode }, 2, all).every((t) => t.set !== 'energy'));
+});
+
+test('favourites come up sooner but do not repeat early', () => {
+  const favourites = [flow[7].id];
+  const meanPosition = (options) => {
+    let sum = 0;
+    for (let seed = 1; seed <= 200; seed++) {
+      const order = play(3 * 3600, { mode: 'focus', ...options }, seed * 7919).map((t) => t.id);
+      const first = order.indexOf(favourites[0]);
+      sum += first < 0 ? order.length : first;
+    }
+    return sum / 200;
+  };
+  assert.ok(meanPosition({ favourites }) < meanPosition({}) * 0.75);
+  const heard = play(8 * 3600, { mode: 'focus', favourites }, 3, large).map((t) => t.id);
+  assert.equal(new Set(heard).size, heard.length);
+});
+
 test('blocked tracks never play, unless every track is blocked', () => {
   const blocked = [flow[0].id, quiet[0].id];
   assert.ok(play(8 * 3600, { mode: 'focus', blocked, openingId: flow[0].id }).every((t) => !blocked.includes(t.id)));

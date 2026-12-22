@@ -1,4 +1,6 @@
 // The track list is data from outside: keep only what is safe to play.
+import { SETS } from './modes.js';
+
 export const AUDIO_HOST = 'https://bend4wson.github.io'; // the only origin besides our own; matches the CSP
 
 /** base is the page URL. Files may be relative to it or absolute on the audio host. */
@@ -15,7 +17,7 @@ export function validTracks(list, base) {
   };
   return (Array.isArray(list) ? list : []).filter(
     (t) => t && typeof t.id === 'string' && typeof t.title === 'string' && typeof t.artist === 'string' &&
-      (t.set === 'flow' || t.set === 'quiet') && t.bpm > 0 && playable(t.file),
+      SETS.includes(t.set) && t.bpm > 0 && playable(t.file),
   );
 }
 

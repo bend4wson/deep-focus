@@ -24,7 +24,12 @@ test('keeps good fields and replaces bad ones', () => {
   assert.equal(loaded.depth, defaults().depth);
   assert.equal(loaded.breakMinutes, 60);
   assert.deepEqual(loaded.blocked, ['a']);
-  assert.deepEqual(loaded.pulses, { focus: 'blind', reading: 'off' });
+  assert.deepEqual(loaded.pulses, { focus: 'blind', energy: 'off', reading: 'off' });
+});
+
+test('keeps the opening chosen before each mode had its own', () => {
+  assert.deepEqual(validate({ openingId: 'a' }).openings, { focus: 'a', energy: null, reading: null });
+  assert.deepEqual(validate({ openingId: 'a', openings: { focus: 'b', energy: 'c', reading: 4 } }).openings, { focus: 'b', energy: 'c', reading: null });
 });
 
 test('round trip, including blind test results', () => {
