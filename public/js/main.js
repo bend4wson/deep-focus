@@ -13,10 +13,11 @@ import { indexAt, phaseAt, playlist } from './group.js';
 import { createFriends, newRoom, roomFrom } from './friends.js';
 import { createIdentity, returnedFrom } from './identity.js';
 import { codeFrom, createAccount } from './account.js';
-import { friendsConfig } from './config.js';
+import { friendsConfig, spotifyClient } from './config.js';
+import { createSpotifyLink, createSpotifyPlayer, playlists, spotifyReturn } from './spotify.js';
 import { KEY, createStore } from './store.js';
 import { validTracks } from './tracks.js';
-import { $, check, formatDuration, formatSpan, render, renderActivity, renderChosen, renderFeed, renderFriendList, renderCredits, renderMembers, renderOpenings, renderTasks, renderTrial } from './ui.js';
+import { $, check, formatDuration, formatSpan, render, renderActivity, renderChosen, renderFeed, renderFriendList, renderCredits, renderMembers, renderOpenings, renderPlaylists, renderTasks, renderTrial } from './ui.js';
 
 const HOUR = 3_600_000;
 const STILL_AFTER_MS = 4000;
@@ -42,7 +43,7 @@ let returning = null; // the shared session we were in before a reload, until th
 let startedAt = 0; // when this session began, which names its entry in the activity list
 let winding = false;
 
-const engine = createEngine({
+const local = createEngine({
   recipe,
   getNext() {
     if (pickUp && !live) {
@@ -76,23 +77,25 @@ const engine = createEngine({
     }
     draw();
   },
-  onProgress() {
-    dispatch({ type: 'tick', at: Date.now() });
-    friends.beat();
-    if (Date.now() - snapshotAt > 3000) snapshot();
-    if (live) return follow();
-    if (winding || !(planComplete(session) || breakDue(session))) return;
-    winding = true;
-    engine.windDown(() => {
-      winding = false;
-      dispatch({ type: planComplete(session) ? 'end' : 'break', at: Date.now() });
-    });
-  },
+  onProgress: () => progress(),
   onFail() {
     if ($('retry').hidden) say('The music stopped loading. It carries on by itself once the connection is back.', true);
   },
   onInterrupted: () => pause(),
 });
+
+function progress(heard = false) {
+  dispatch({ type: 'tick', at: Date.now(), heard });
+  friends.beat();
+  if (Date.now() - snapshotAt > 3000) snapshot();
+  if (live) return follow();
+  if (winding || !(planComplete(session) || breakDue(session))) return;
+  winding = true;
+  engine.windDown(() => {
+    winding = false;
+    dispatch({ type: planComplete(session) ? 'end' : 'break', at: Date.now() });
+  });
+}
 
 const keep = {
   get: (key) => { try { return localStorage.getItem(`deep-focus:${key}`); } catch { return null; } },
@@ -107,6 +110,42 @@ const identity = createIdentity({
   config: friendsConfig, storage: keep,
   onLost: () => { say('You were signed out. Sign in again to keep your devices in step.'); drawAccount(); },
 });
+const spotify = createSpotifyLink({
+  client: spotifyClient, storage: keep,
+  onLost: () => { say('Spotify has disconnected. Connect it again in settings.'); drawSpotify(); },
+});
+const remote = createSpotifyPlayer({
+  link: spotify,
+  playlist: () => data.playlist?.uri ?? null,
+  onTrack(track) { current = track; draw(); },
+  onProgress: progress,
+  onInterrupted(text) { pause(); if (text) say(text); },
+});
+let engine = local; // whichever of the two plays this session
+const viaSpotify = () => !grouped() && data.source === 'spotify' && spotify.connected();
+let lists = [];
+
+async function loadPlaylists() {
+  if (!spotify.connected()) return;
+  try {
+    lists = await playlists(spotify);
+    drawSpotify();
+  } catch { /* the chosen one still works */ }
+}
+
+function drawSpotify() {
+  const on = spotify.connected();
+  $('spotify-section').hidden = !spotifyClient;
+  $('spotify-connect').hidden = on;
+  $('spotify-disconnect').hidden = !on;
+  $('spotify-hint').textContent = on
+    ? 'Connected. Choose Spotify on the first page before you start. Your music plays in your Spotify app, without our pulses, noise or fades.'
+    : 'Play your own playlists in solo sessions, through your Spotify app. You need Spotify Premium, and your account has to be added to this app first.';
+  renderPlaylists(lists, data.playlist);
+  check('source', data.source);
+  draw();
+}
+
 const account = createAccount(identity);
 const home = location.origin + location.pathname;
 let people = []; // friends and what they share
@@ -192,7 +231,7 @@ function snapshot(closed = false) {
   if (session.status === 'idle' || session.status === 'finished') return store.saveSession(null);
   const shared = live?.session ?? returning;
   store.saveSession({
-    session, queue, blind, startedAt, closed, savedAt: Date.now(),
+    session, queue, blind, startedAt, closed, spotify: engine === remote, savedAt: Date.now(),
     trackId: current?.id ?? pickUp?.id, position: pickUp?.from ?? engine.position(),
     shared: shared && { start: shared.start, seed: shared.seed },
   });
@@ -205,7 +244,8 @@ function restore() {
   ({ session, queue, blind, startedAt } = saved);
   returning = saved.shared;
   isFirst = false;
-  pickUp = { id: saved.trackId, track: null, from: saved.position };
+  engine = saved.spotify && spotify.connected() ? remote : local;
+  if (engine === local) pickUp = { id: saved.trackId, track: null, from: saved.position };
 }
 
 function restoreTrack() {
@@ -434,7 +474,7 @@ function groupView() {
 
 function view() {
   const s = session;
-  const v = { shared: Boolean(live || returning), music: data.music, status: s.status, message: '', track: current, favourite: data.favourites.includes(current?.id), progress: null, askRating: false, breakOver: false };
+  const v = { spotify: engine === remote, maySpotify: s.status === 'idle' && !grouped() && spotify.connected(), viaSpotify: viaSpotify(), shared: Boolean(live || returning), music: data.music, status: s.status, message: '', track: current, favourite: data.favourites.includes(current?.id), progress: null, askRating: false, breakOver: false };
   let time;
   if (s.status === 'idle' && live) {
     const t = formatDuration(live.session.start - friends.now(), Math.ceil);
@@ -571,6 +611,7 @@ function syncSettings() {
 async function start() {
   // A rating still on screen would be lost.
   if ((!tracks.length && !groupView().joining) || !$('rating').hidden || busy || live || (session.status !== 'idle' && session.status !== 'finished')) return;
+  engine = viaSpotify() ? remote : local;
   if (!grouped()) return begin(data.hours ? data.hours * HOUR : null, data.breakMinutes * 60_000);
   if (session.status === 'finished') dispatch({ type: 'reset' });
   if (inRoom() && !invited && friends.session()) return joinSession(friends.session());
@@ -653,7 +694,7 @@ function leaveSession() {
 
 function begin(plannedMs, breakEveryMs) {
   blind = null;
-  if (data.pulses[data.mode] === 'blind' && !trials.isRevealed(data.trial, recipe)) {
+  if (engine === local && data.pulses[data.mode] === 'blind' && !trials.isRevealed(data.trial, recipe)) {
     data = { ...data, trial: trials.assign(data.trial, Math.random, recipe) };
     blind = { mode: data.mode, depth: data.depth };
     save();
@@ -680,6 +721,7 @@ function resume() {
   if (returning || (pickUp && !pickUp.track && !tracks.length)) return;
   say('');
   dispatch({ type: 'resume', at: Date.now() });
+  if (engine === remote) return engine.resume();
   applySound(); // the engine may be new after a reload
   if (!live) return pickUp || !current ? engine.start() : engine.resume();
   live.next = null; // come back in where the others are
@@ -696,6 +738,7 @@ function toggle() {
 
 function endBreak(type) {
   dispatch({ type, at: Date.now() });
+  if (engine === remote) return engine.resume();
   if (pickUp || !current) { // reloaded during the break
     pickUp = null;
     applySound();
@@ -717,7 +760,7 @@ function next() {
 }
 
 function toggleFavourite() {
-  if (!current || (session.status !== 'playing' && session.status !== 'paused')) return;
+  if (!current || engine === remote || (session.status !== 'playing' && session.status !== 'paused')) return;
   const { id, title } = current;
   const had = data.favourites.includes(id);
   const favourites = had ? data.favourites.filter((other) => other !== id) : [...data.favourites, id];
@@ -727,6 +770,7 @@ function toggleFavourite() {
 }
 
 function toggleMusic() {
+  if (engine === remote && running()) return; // pause it instead
   update({ music: !data.music });
   applySound();
   draw();
@@ -809,6 +853,21 @@ function bind() {
     $('again').focus();
   });
   $('sign-in').addEventListener('click', signIn);
+  $('spotify-connect').addEventListener('click', async () => {
+    snapshot(true);
+    location.assign(await spotify.address(home));
+  });
+  $('spotify-disconnect').addEventListener('click', () => {
+    if (engine === remote && running()) { $('spotify-hint').textContent = 'End your session first.'; return; }
+    spotify.disconnect();
+    lists = [];
+    update({ source: 'own', playlist: null });
+    drawSpotify();
+  });
+  $('source').addEventListener('change', (event) => { update({ source: event.target.value }); draw(); });
+  $('playlist').addEventListener('change', (event) => {
+    update({ playlist: lists.find((l) => l.uri === event.target.value) ?? null });
+  });
   $('accept').addEventListener('click', async () => {
     if (!identity.signedIn()) return signIn();
     if (!data.name) {
@@ -898,7 +957,7 @@ function bind() {
     update({ mode: event.target.value });
     applySound();
     dropPreload();
-    if (current && !data.onlyFavourites && !plays(data.mode, current)) next();
+    if (engine === local && current && !data.onlyFavourites && !plays(data.mode, current)) next();
     draw();
   });
   $('hours').addEventListener('change', (event) => {
@@ -928,7 +987,7 @@ function bind() {
     update({ onlyFavourites: event.target.checked });
     dropPreload();
     const fits = data.onlyFavourites ? data.favourites.includes(current?.id) : plays(data.mode, current ?? {});
-    if (current && !fits) next();
+    if (engine === local && current && !fits) next();
   });
 
   const openSettings = (section) => {
@@ -1080,6 +1139,15 @@ async function init() {
   drawTasks();
   drawWorld();
   syncSettings();
+  drawSpotify();
+  const code = spotifyReturn(location.search);
+  if (code) {
+    history.replaceState(null, '', location.pathname);
+    spotify.finish(code, home).then(
+      () => { say('Spotify is connected. Deep focus music stays on until you choose Spotify.'); return loadPlaylists(); },
+      () => say(code.code ? 'Connecting Spotify did not work. Please try again.' : 'Spotify was not connected.'),
+    ).then(drawSpotify);
+  } else loadPlaylists();
   const answer = returnedFrom(location.hash);
   if (answer) {
     forgetInvite(); // the token must not stay in the address

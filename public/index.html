@@ -36,7 +36,9 @@
     <p id="state" class="state" role="status"></p>
     <p class="figure"><span id="figure">4:00</span> <span id="unit" class="unit">hours</span></p>
     <div id="track" class="track" hidden>
+      <img id="track-art" alt="" width="48" height="48" hidden>
       <p><span id="track-title"></span> <span id="track-artist"></span></p>
+      <a id="on-spotify" target="_blank" rel="noreferrer" hidden>Open in Spotify</a>
       <button type="button" id="favourite" class="round bare fades" aria-label="Favourite" aria-pressed="false">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19.5C6.5 15.6 4 12.8 4 9.6A4.1 4.1 0 0 1 8.1 5.5c1.6 0 3 .8 3.9 2.2.9-1.4 2.3-2.2 3.9-2.2A4.1 4.1 0 0 1 20 9.6c0 3.2-2.5 6-8 9.9z"/></svg>
       </button>
@@ -48,6 +50,15 @@
       <label><input type="radio" name="company" value="solo"><span>Solo</span></label>
       <label><input type="radio" name="company" value="group"><span>With friends</span></label>
     </fieldset>
+
+    <div id="music-choice" class="music-choice fades" hidden>
+      <fieldset class="segmented" id="source">
+        <legend class="sr">Music</legend>
+        <label><input type="radio" name="source" value="own"><span>Deep focus music</span></label>
+        <label><input type="radio" name="source" value="spotify"><span>Spotify</span></label>
+      </fieldset>
+      <select id="playlist" aria-label="Playlist"></select>
+    </div>
 
     <div id="join" class="join" hidden>
       <label class="row">Your name <input type="text" id="name" maxlength="24" autocomplete="nickname"></label>
@@ -220,6 +231,15 @@
         </div>
       </div>
       <p class="hint" id="account-hint" role="status"></p>
+    </section>
+
+    <section id="spotify-section" hidden>
+      <h3>Spotify</h3>
+      <p class="hint" id="spotify-hint" role="status"></p>
+      <div class="actions">
+        <button type="button" id="spotify-connect">Connect Spotify</button>
+        <button type="button" id="spotify-disconnect" hidden>Disconnect Spotify</button>
+      </div>
     </section>
 
     <section id="favourites-section">

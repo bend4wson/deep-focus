@@ -2,6 +2,7 @@
 import { recipe } from './recipe.js';
 
 const MINUTE = 60_000;
+const HEARD_AT_MOST = 4 * 60 * MINUTE;
 
 export const idle = Object.freeze({ status: 'idle' });
 
@@ -9,9 +10,11 @@ export function createSessionReducer(rules = recipe) {
   const maxGap = rules.sleepGapSeconds * 1000;
 
   // Count the time since the last sign of progress, unless the gap says we were asleep.
-  const count = (s, at) => {
+  // heard: the music is known to have played on through the gap, on a locked phone for instance.
+  const count = (s, at, heard = false) => {
     const gap = at - s.lastAt;
-    const add = gap > 0 && gap <= maxGap ? gap : 0;
+    const most = heard ? Math.min(HEARD_AT_MOST, s.plannedMs === null ? Infinity : s.plannedMs - s.focusMs) : maxGap;
+    const add = gap <= 0 ? 0 : heard ? Math.min(gap, most) : gap <= most ? gap : 0;
     return { ...s, focusMs: s.focusMs + add, sinceBreakMs: s.sinceBreakMs + add, lastAt: at };
   };
 
@@ -30,7 +33,7 @@ export function createSessionReducer(rules = recipe) {
           lastAt: event.at,
         };
       case 'tick':
-        return status === 'playing' ? count(state, event.at) : state;
+        return status === 'playing' ? count(state, event.at, event.heard) : state;
       case 'pause':
         return status === 'playing' ? { ...count(state, event.at), status: 'paused' } : state;
       case 'resume':

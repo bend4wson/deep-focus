@@ -5,3 +5,6 @@ export const friendsConfig = Object.freeze({
   database: 'https://deep-focus-02a77a-default-rtdb.europe-west1.firebasedatabase.app',
   googleClient: '404169295936-aijaoaka7je2rd0c0jktvs1sraearaq3.apps.googleusercontent.com',
 });
+
+// The Client ID of an app in Spotify's developer dashboard, also public by design. Empty hides everything about Spotify.
+export const spotifyClient = '';

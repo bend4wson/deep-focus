@@ -31,6 +31,14 @@ export function render(view) {
   set($('track'), 'hidden', !running || !view.track);
   set($('track-title'), 'textContent', view.track?.title ?? '');
   set($('track-artist'), 'textContent', view.track?.artist ?? '');
+  set($('music-choice'), 'hidden', !view.maySpotify);
+  set($('playlist'), 'hidden', !view.viaSpotify);
+  const { art = null, url = null } = (view.spotify && view.track) || {};
+  set($('track-art'), 'hidden', !art);
+  if (art) set($('track-art'), 'src', art);
+  set($('on-spotify'), 'hidden', !url);
+  if (url) set($('on-spotify'), 'href', url);
+  set($('favourite'), 'hidden', view.spotify);
   const loved = view.favourite ? 'true' : 'false';
   if ($('favourite').getAttribute('aria-pressed') !== loved) $('favourite').setAttribute('aria-pressed', loved);
   set($('progress'), 'hidden', view.progress === null);
@@ -48,6 +56,7 @@ export function render(view) {
   for (const id of PLAYING_BUTTONS) set($(id), 'hidden', !running);
   for (const id of SOLO_BUTTONS) set($(id), 'hidden', !running || view.shared);
   for (const id of BREAK_BUTTONS) set($(id), 'hidden', status !== 'on-break' || view.shared);
+  if (view.spotify) for (const id of ['music', 'block']) set($(id), 'hidden', true);
   set($('end'), 'hidden', !(running || view.shared));
   set($('end'), 'textContent', view.shared ? 'Leave session' : 'End session');
   set($('music-label'), 'textContent', view.music ? 'Music off' : 'Music on');
@@ -72,6 +81,14 @@ function el(tag, text, props = {}) {
 
 const link = (text, href) =>
   /^https?:\/\//.test(href) ? el('a', text, { href, rel: 'noreferrer', target: '_blank' }) : el('span', text);
+
+export function renderPlaylists(lists, chosen) {
+  const known = !chosen || lists.some((l) => l.uri === chosen.uri) ? lists : [chosen, ...lists];
+  $('playlist').replaceChildren(
+    el('option', 'What is on in Spotify now', { value: '' }), ...known.map((l) => el('option', l.name, { value: l.uri })),
+  );
+  $('playlist').value = chosen?.uri ?? '';
+}
 
 export function renderOpenings(tracks) {
   $('opening').replaceChildren(

@@ -32,6 +32,8 @@ export const defaults = () => ({
   trial: newTrial(),
   tasks: [],
   activity: [],
+  source: 'own', // or 'spotify', for solo sessions
+  playlist: null, // { uri, name }; null carries on with what is on in Spotify
   shareNew: true, // only matters once signed in
   invite: null, // { code, until }, the friend link in use
   company: 'solo',
@@ -89,6 +91,8 @@ export function validate(raw) {
     trial: validTrial(raw.trial),
     tasks: validTasks(raw.tasks),
     activity: validActivity(raw.activity),
+    source: oneOf(raw.source, ['own', 'spotify'], d.source),
+    playlist: isObject(raw.playlist) && /^spotify:[\w:]+$/.test(raw.playlist.uri) ? { uri: raw.playlist.uri, name: String(raw.playlist.name).slice(0, 200) } : null,
     shareNew: raw.shareNew !== false,
     invite: isObject(raw.invite) && ROOM.test(raw.invite.code) ? { code: raw.invite.code, until: within(raw.invite.until, 0, 1e14, 0) } : null,
     company: oneOf(raw.company, ['solo', 'group'], d.company),
@@ -118,6 +122,7 @@ export function validSnapshot(raw, now) {
     position: number(raw.position),
     queue: { played: ids(raw.queue?.played), last: typeof raw.queue?.last === 'string' ? raw.queue.last : null },
     blind: isObject(raw.blind) && Object.hasOwn(MODES, raw.blind.mode) ? { mode: raw.blind.mode, depth: within(raw.blind.depth, 0, 1, recipe.pulseDepth) } : null,
+    spotify: raw.spotify === true,
     startedAt: within(raw.startedAt, 1, now, now),
     shared: isObject(raw.shared) ? { start: number(raw.shared.start), seed: number(raw.shared.seed) } : null,
   };
