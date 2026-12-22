@@ -176,7 +176,7 @@ const mood = {
 const scene = createScene($('water'), mood);
 let land = null;
 
-const DISSOLVE_MS = 1900; // a little longer than the fade in styles.css
+const DISSOLVE_MS = 500; // a little longer than the fade in styles.css
 let dissolving = 0;
 
 /** The landscape is built again on each start, because its arrival belongs to the first minute of a session. */

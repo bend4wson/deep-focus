@@ -92,7 +92,7 @@ export function createScene(canvas, { level, depth, pace = () => 1 }) {
     swell += (level() - swell) * (1 - Math.exp(-dt / 1.4));
     settled += (depth() - settled) * (1 - Math.exp(-dt / 4));
     brisk += (pace() - brisk) * (1 - Math.exp(-dt / 2));
-    moved += (to - moved) * (1 - Math.exp(-dt / 0.35));
+    moved += (to - moved) * (1 - Math.exp(-dt / 0.09));
     offset += lerp(8, 2.2, settled) * brisk * dt;
     draw();
   }
