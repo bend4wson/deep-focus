@@ -291,6 +291,7 @@ function view() {
   } else if (s.status === 'idle') {
     const { shared, ...group } = groupView();
     Object.assign(v, group);
+    v.waiting = busy || (!tracks.length && !group.joining); // the music list is still on its way
     if (group.planning && !data.hours) data = { ...data, hours: 4 };
     if (shared) {
       const t = formatDuration(shared.end - friends.now(), Math.ceil);
@@ -413,7 +414,7 @@ function syncSettings() {
 
 async function start() {
   // A rating still on screen would be lost.
-  if (!tracks.length || !$('rating').hidden || busy || live || (session.status !== 'idle' && session.status !== 'finished')) return;
+  if ((!tracks.length && !groupView().joining) || !$('rating').hidden || busy || live || (session.status !== 'idle' && session.status !== 'finished')) return;
   if (!grouped()) return begin(data.hours ? data.hours * HOUR : null, data.breakMinutes * 60_000);
   if (session.status === 'finished') dispatch({ type: 'reset' });
   if (inRoom() && !invited && friends.session()) return joinSession(friends.session());

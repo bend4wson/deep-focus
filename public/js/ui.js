@@ -43,6 +43,7 @@ export function render(view) {
   set($('hours'), 'hidden', status !== 'idle');
   set($('start'), 'hidden', !view.start);
   set($('start'), 'textContent', view.start ?? '');
+  set($('start'), 'disabled', Boolean(view.waiting));
   for (const id of PLAYING_BUTTONS) set($(id), 'hidden', !running);
   for (const id of SOLO_BUTTONS) set($(id), 'hidden', !running || view.shared);
   for (const id of BREAK_BUTTONS) set($(id), 'hidden', status !== 'on-break' || view.shared);
