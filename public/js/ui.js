@@ -128,11 +128,13 @@ export function renderCredits(tracks) {
 export function renderChosen(id, tracks, action, onPress) {
   $(id).replaceChildren(
     ...tracks.map((t) => {
-      const li = el('li', `${t.title}, ${t.artist}`);
+      const li = el('li');
+      const name = el('p');
+      name.append(el('strong', t.title), el('span', t.artist));
       const button = el('button', action, { type: 'button' });
       button.setAttribute('aria-label', `${action}: ${t.title}`);
       button.addEventListener('click', () => onPress(t.id));
-      li.append(button);
+      li.append(name, button);
       return li;
     }),
   );

@@ -281,9 +281,12 @@ dt { font-weight: 600; margin-top: 16px; }
 dd { color: var(--quiet); }
 a { color: var(--ink); text-underline-offset: 3px; }
 .list { list-style: none; display: flex; flex-direction: column; gap: 12px; }
-#blocked, #favourites { max-height: 18rem; overflow-y: auto; padding-right: 4px; }
+#blocked, #favourites { max-height: 24rem; overflow-y: auto; padding-right: 4px; }
 h4 { font-size: 1rem; font-weight: 600; margin: 8px 0; }
-#blocked li, #favourites li { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+#blocked li, #favourites li { padding: 12px 12px 12px 16px; border-radius: 16px; background: var(--ground); display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+:is(#blocked, #favourites) :is(strong, span) { display: block; }
+:is(#blocked, #favourites) span { color: var(--quiet); }
+:is(#blocked, #favourites) button { flex: none; }
 #credits li span { display: block; color: var(--quiet); }
 #credits a { margin-right: 16px; }
 #trial-results { display: flex; flex-direction: column; gap: 12px; }
